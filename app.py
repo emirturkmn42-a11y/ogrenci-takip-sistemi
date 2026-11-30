@@ -2353,10 +2353,17 @@ if not df.empty:
             st.info("Henüz atanmış bir ödev bulunmuyor.")
 
 
-# --- YANLIŞ SORU HAVUZU & AI BRANŞ DENEMESİ (ADIM 2 + ADIM 3) ---
+# --- YANLIŞ SORU HAVUZU & AI BRANŞ DENEMESİ (ADIM 2 + ADIM 3 + ADIM 4) ---
     with tab_ai:
+        import uuid
+        import json
+        import io
+        from PIL import Image
+        from google import genai
+        from google.genai import types
+
         st.markdown("### 🧠 Yanlış Soru Havuzu & AI Branş Denemesi")
-    
+
         BUCKET_ADI = "yanlis-sorular"
         MODEL_ADI = "gemini-3.8-flash"
         DERS_KONULARI = {
@@ -2389,80 +2396,107 @@ if not df.empty:
                 "Tarih", "Coğrafya", "Felsefe", "Din Kültürü", "Diğer"
             ],
         }
-    
+
         def gemini_istemci_getir():
             api_key = st.secrets.get("GEMINI_API_KEY", "")
             if not api_key:
                 raise ValueError("Streamlit Secrets içinde GEMINI_API_KEY tanımlı değil.")
             return genai.Client(api_key=api_key)
-    
-        def yanlis_soru_yukle(ogr_id, ders_adi, konu_adi, ozel_konu, not_metni, yuklenen_dosya):
-            final_konu = (ozel_konu or "").strip() if konu_adi == "Diğer" else konu_adi
+
+        def guvenli_json_coz(ham_metin):
+            temiz = (ham_metin or "").strip()
+            if temiz.startswith("```"):
+                satirlar = temiz.splitlines()
+                if satirlar and satirlar[0].startswith("```"):
+                    satirlar = satirlar[1:]
+                if satirlar and satirlar[-1].strip().startswith("```"):
+                    satirlar = satirlar[:-1]
+                temiz = "\n".join(satirlar).strip()
+            return json.loads(temiz)
+
+        def konu_metni_birleştir(secili_konu, manuel_konu):
+            manuel = (manuel_konu or "").strip()
+            if secili_konu == "Diğer":
+                return manuel
+            if manuel and manuel.lower() != secili_konu.lower():
+                return f"{secili_konu} - {manuel}"
+            return secili_konu
+
+        def toplu_yanlis_soru_yukle(ogr_id, ders_adi, final_konu, not_metni, yuklenen_dosyalar):
+            final_konu = (final_konu or "").strip()
             if not final_konu:
-                return False, "Lütfen bir konu seçin veya konu adını yazın."
-            if yuklenen_dosya is None:
-                return False, "Lütfen yanlış yaptığınız sorunun fotoğrafını yükleyin."
-    
-            uzanti = yuklenen_dosya.name.split(".")[-1].lower() if "." in yuklenen_dosya.name else "png"
-            if uzanti not in ["jpg", "jpeg", "png", "webp"]:
-                uzanti = "png"
-    
-            dosya_adi = f"ogrenci_{ogr_id}/{pd.Timestamp.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}.{uzanti}"
-            icerik_bytes = yuklenen_dosya.getvalue()
-    
-            try:
-                supabase.storage.from_(BUCKET_ADI).upload(
-                    path=dosya_adi,
-                    file=icerik_bytes,
-                    file_options={"content-type": yuklenen_dosya.type or f"image/{uzanti}"}
-                )
-            except Exception as e:
-                return False, f"Fotoğraf Supabase Storage'a yüklenemedi: {e}"
-    
-            try:
-                kayit = {
-                    "ogrenci_id": int(ogr_id),
-                    "ders": str(ders_adi),
-                    "konu": str(final_konu),
-                    "ogrenci_notu": str(not_metni or "").strip(),
-                    "storage_yolu": dosya_adi,
-                    "foto_silindi": False,
-                    "durum": "bekliyor",
-                }
-                supabase.table("yanlis_sorular").insert(kayit).execute()
-                return True, f"Yanlış soru ({ders_adi} - {final_konu}) havuza eklendi."
-            except Exception as e:
+                return False, "Lütfen bir konu seçin veya manuel konu başlığı yazın."
+            if not yuklenen_dosyalar:
+                return False, "Lütfen en az bir soru fotoğrafı seçin."
+
+            eklenen_sayisi = 0
+            hatalar = []
+            zaman_damgasi = pd.Timestamp.now().strftime("%Y%m%d_%H%M%S")
+
+            for idx, dosya in enumerate(yuklenen_dosyalar, start=1):
+                uzanti = dosya.name.split(".")[-1].lower() if "." in dosya.name else "png"
+                if uzanti not in ["jpg", "jpeg", "png", "webp"]:
+                    uzanti = "png"
+
+                dosya_adi = f"ogrenci_{ogr_id}/{zaman_damgasi}_{idx}_{uuid.uuid4().hex[:6]}.{uzanti}"
+                icerik_bytes = dosya.getvalue()
+
                 try:
-                    supabase.storage.from_(BUCKET_ADI).remove([dosya_adi])
-                except Exception:
-                    pass
-                return False, f"Veritabanı kaydı sırasında hata oluştu: {e}"
-    
+                    supabase.storage.from_(BUCKET_ADI).upload(
+                        path=dosya_adi,
+                        file=icerik_bytes,
+                        file_options={"content-type": dosya.type or f"image/{uzanti}"}
+                    )
+                    kayit = {
+                        "ogrenci_id": int(ogr_id),
+                        "ders": str(ders_adi),
+                        "konu": str(final_konu),
+                        "ogrenci_notu": str(not_metni or "").strip(),
+                        "storage_yolu": dosya_adi,
+                        "foto_silindi": False,
+                        "durum": "bekliyor",
+                    }
+                    supabase.table("yanlis_sorular").insert(kayit).execute()
+                    eklenen_sayisi += 1
+                except Exception as e:
+                    try:
+                        supabase.storage.from_(BUCKET_ADI).remove([dosya_adi])
+                    except Exception:
+                        pass
+                    hatalar.append(f"Görsel {idx} ({dosya.name}): {e}")
+
+            if eklenen_sayisi == 0:
+                return False, "Hiçbir fotoğraf yüklenemedi: " + " | ".join(hatalar)
+            if hatalar:
+                return True, f"{eklenen_sayisi} fotoğraf eklendi, ancak bazı dosyalarda hata oldu: " + " | ".join(hatalar)
+            return True, f"{eklenen_sayisi} adet yanlış soru ({ders_adi} • {final_konu}) havuza eklendi."
+
         def ai_yanlislari_analiz_et(ders_adi, bekleyen_kayitlar):
             client = gemini_istemci_getir()
             icerikler = []
             konu_ozetleri = []
-    
+
             for idx, k in enumerate(bekleyen_kayitlar, start=1):
-                konu_bilgisi = f"Soru {idx}: Seçilen Konu = {k.get('konu')}"
+                konu_bilgisi = f"Soru {idx}: Konu = {k.get('konu')}"
                 if k.get("ogrenci_notu"):
-                    konu_bilgisi += f" | Öğrenci Notu = {k.get('ogrenci_notu')}"
+                    konu_bilgisi += f" | Not = {k.get('ogrenci_notu')}"
                 konu_ozetleri.append(konu_bilgisi)
-    
+
                 if not k.get("foto_silindi") and k.get("storage_yolu"):
                     try:
                         img_bytes = supabase.storage.from_(BUCKET_ADI).download(k["storage_yolu"])
                         pil_img = Image.open(io.BytesIO(img_bytes))
+                        pil_img.thumbnail((1280, 1280))
                         icerikler.append(f"Görsel {idx} ({k.get('konu')}):")
                         icerikler.append(pil_img)
                     except Exception:
                         pass
-    
+
             prompt = f"""
             Sen uzman bir YKS (TYT-AYT) koçu ve {ders_adi} öğretmenisin.
             Aşağıda öğrencinin {ders_adi} dersinden yanlış yaptığı soruların konu bilgileri ve fotoğrafları yer alıyor:
             {chr(10).join(konu_ozetleri)}
-    
+
             Görevin:
             1. Görsellerdeki soruları ve verilen konuları inceleyerek öğrencinin tam olarak hangi alt kazanımlarda/konularda eksik olduğunu tespit et.
             2. Kısa, net ve koçluk diline uygun bir eksik analizi çıkar.
@@ -2473,7 +2507,7 @@ if not df.empty:
             }}
             """
             icerikler.append(prompt)
-    
+
             response = client.models.generate_content(
                 model=MODEL_ADI,
                 contents=icerikler,
@@ -2482,19 +2516,19 @@ if not df.empty:
                     temperature=0.3
                 )
             )
-            return json.loads(response.text)
-    
+            return guvenli_json_coz(response.text)
+
         def ai_brans_denemesi_uret(ogr_id, ders_adi, tespit_konular, hata_ozeti, soru_sayisi, zorluk, bekleyen_kayitlar):
             client = gemini_istemci_getir()
             sinav_turu = secili_ogrenci.get("sinav_turu", "TYT") if isinstance(secili_ogrenci, dict) else "TYT"
-    
+
             prompt = f"""
             Sen deneyimli bir YKS ({sinav_turu}) {ders_adi} soru yazarısın.
             Öğrencinin yanlış yaptığı sorulardan tespit edilen eksik konular: {tespit_konular}
             Hata analizi özeti: {hata_ozeti}
             İstenen zorluk seviyesi: {zorluk}
             İstenen soru sayısı: {soru_sayisi}
-    
+
             Kurallar:
             - Tam olarak {soru_sayisi} adet özgün, ÖSYM formatında 5 şıklı (A, B, C, D, E) çoktan seçmeli soru yaz.
             - Sorular doğrudan tespit edilen eksik konulara ve öğrencinin hata yaptığı noktalara odaklansın.
@@ -2521,7 +2555,7 @@ if not df.empty:
                 ]
             }}
             """
-    
+
             response = client.models.generate_content(
                 model=MODEL_ADI,
                 contents=prompt,
@@ -2530,14 +2564,14 @@ if not df.empty:
                     temperature=0.5
                 )
             )
-            veri = json.loads(response.text)
+            veri = guvenli_json_coz(response.text)
             sorular_listesi = veri.get("sorular", [])
             if not sorular_listesi:
                 raise ValueError("Yapay zeka soru listesi üretemedi, lütfen tekrar deneyin.")
-    
+
             deneme_baslik = veri.get("baslik") or f"{ders_adi} AI Branş Denemesi ({len(sorular_listesi)} Soru)"
-    
-            supabase.table("ai_denemeler").insert({
+
+            ekleme = supabase.table("ai_denemeler").insert({
                 "ogrenci_id": int(ogr_id),
                 "baslik": deneme_baslik,
                 "ders": ders_adi,
@@ -2546,7 +2580,10 @@ if not df.empty:
                 "sorular_json": sorular_listesi,
                 "durum": "cozulmeyi_bekliyor"
             }).execute()
-    
+
+            if not ekleme.data:
+                raise ValueError("Deneme 'ai_denemeler' tablosuna kaydedilemedi.")
+
             silinecek_yollar = [
                 k["storage_yolu"] for k in bekleyen_kayitlar
                 if not k.get("foto_silindi") and k.get("storage_yolu")
@@ -2556,7 +2593,7 @@ if not df.empty:
                     supabase.storage.from_(BUCKET_ADI).remove(silinecek_yollar)
                 except Exception:
                     pass
-    
+
             for k in bekleyen_kayitlar:
                 supabase.table("yanlis_sorular").update({
                     "storage_yolu": None,
@@ -2565,58 +2602,66 @@ if not df.empty:
                     "ai_hata_analizi": hata_ozeti,
                     "durum": "deneme_uretildi"
                 }).eq("id", k["id"]).execute()
-    
+
             return deneme_baslik, len(sorular_listesi)
-    
-        # --- 1. YANLIŞ SORU YÜKLEME FORMU ---
-        with st.expander("📤 Yanlış Soru Fotoğrafı Yükle", expanded=True):
-            st.caption("Yanlış çözdüğün sorunun net fotoğrafını yükle; ders ve konu seçerek branş havuzunda biriktirelim.")
-    
+
+        # --- 1. TOPLU YANLIŞ SORU YÜKLEME FORMU ---
+        with st.expander("📤 Yanlış Soru Fotoğraflarını Toplu Yükle", expanded=True):
+            st.caption("Galeriden veya dosyadan birden fazla soru fotoğrafı seç, ders ve konuyu belirle, sonra tek seferde onayla.")
+
             c_y1, c_y2 = st.columns(2)
             with c_y1:
                 sec_ders = st.selectbox("Ders Seç:", list(DERS_KONULARI.keys()), key=f"ys_ders_{secili_id}")
             with c_y2:
                 konu_listesi = DERS_KONULARI.get(sec_ders, ["Diğer"])
                 sec_konu = st.selectbox("Konu Seç:", konu_listesi, key=f"ys_konu_{secili_id}")
-    
-            ozel_konu_giris = ""
-            if sec_konu == "Diğer":
-                ozel_konu_giris = st.text_input(
-                    "Konu Başlığını Yaz:",
-                    placeholder="Örn: Olasılık veya Çemberde Uzunluk",
-                    key=f"ys_ozel_konu_{secili_id}"
-                )
-    
+
+            manuel_konu_giris = st.text_input(
+                "Manuel Konu Yaz (İsteğe Bağlı / 'Diğer' Seçildiyse Zorunlu):",
+                placeholder="Örn: Fonksiyonlarda Bileşke, Üçgende Açıortay veya Konu Detayı",
+                key=f"ys_manuel_konu_{secili_id}"
+            )
+            birlesik_konu = konu_metni_birleştir(sec_konu, manuel_konu_giris)
+
             ogr_notu_giris = st.text_input(
                 "Kısa Not / Kaynak (İsteğe Bağlı):",
-                placeholder="Örn: İşlem hatası yaptım / 3D TYT Soru Bankası",
+                placeholder="Örn: İşlem hatası / 3D TYT Soru Bankası",
                 key=f"ys_not_{secili_id}"
             )
-    
-            yuklenen_gorsel = st.file_uploader(
-                "Soru Fotoğrafı Seç (JPG, PNG, WEBP):",
+
+            yuklenen_gorseller = st.file_uploader(
+                "Soru Fotoğraflarını Seç (Tek veya Toplu — JPG, PNG, WEBP):",
                 type=["jpg", "jpeg", "png", "webp"],
+                accept_multiple_files=True,
                 key=f"ys_dosya_{secili_id}"
             )
-    
-            if yuklenen_gorsel is not None:
-                st.image(yuklenen_gorsel, caption="Yüklenecek Soru Önizlemesi", use_container_width=True)
-    
-            if st.button("📥 Yanlış Soruyu Havuza Ekle", type="primary", use_container_width=True, key=f"btn_ys_ekle_{secili_id}"):
-                ok, mesaj = yanlis_soru_yukle(
+
+            if yuklenen_gorseller:
+                st.caption(f"Seçilen fotoğraf sayısı: **{len(yuklenen_gorseller)}** • Konu: **{birlesik_konu or 'Belirtilmedi'}**")
+                onizleme_sutunlari = st.columns(min(3, len(yuklenen_gorseller)))
+                for idx, gorsel in enumerate(yuklenen_gorseller):
+                    with onizleme_sutunlari[idx % len(onizleme_sutunlari)]:
+                        st.image(gorsel, caption=f"{idx+1}. {gorsel.name}", use_container_width=True)
+
+            if st.button(
+                f"📥 Seçilen {len(yuklenen_gorseller or [])} Fotoğrafı Onayla ve Havuza Ekle",
+                type="primary",
+                use_container_width=True,
+                key=f"btn_ys_ekle_{secili_id}"
+            ):
+                ok, mesaj = toplu_yanlis_soru_yukle(
                     secili_id,
                     sec_ders,
-                    sec_konu,
-                    ozel_konu_giris,
+                    birlesik_konu,
                     ogr_notu_giris,
-                    yuklenen_gorsel
+                    yuklenen_gorseller
                 )
                 if ok:
                     st.success(mesaj)
                     st.rerun()
                 else:
                     st.error(mesaj)
-    
+
         res_havuz = (
             supabase.table("yanlis_sorular")
             .select("*")
@@ -2626,14 +2671,14 @@ if not df.empty:
         )
         havuz_kayitlari = res_havuz.data or []
         bekleyen_tum = [k for k in havuz_kayitlari if k.get("durum") == "bekliyor"]
-    
+
         # --- 2. KOÇ / ADMIN PANELİ: YAPAY ZEKA ANALİZİ VE BRANŞ DENEMESİ ÜRETİMİ ---
         if st.session_state.get("rol") == "ADMIN":
             st.divider()
             st.markdown("#### 🤖 Koç AI Asistanı — Eksik Tespiti & Branş Denemesi Hazırlama")
-    
+
             if not bekleyen_tum:
-                st.info("Şu an analiz bekleyen yeni yanlış soru bulunmuyor. Öğrenci yanlış soru yüklediğinde burada branş bazında görünecek.")
+                st.info("Şu an analiz bekleyen yeni yanlış soru bulunmuyor.")
             else:
                 bekleyen_dersler = sorted(list({k.get("ders") for k in bekleyen_tum if k.get("ders")}))
                 sec_ai_ders = st.selectbox(
@@ -2643,9 +2688,9 @@ if not df.empty:
                 )
                 secili_ders_bekleyenler = [k for k in bekleyen_tum if k.get("ders") == sec_ai_ders]
                 st.caption(f"📌 **{sec_ai_ders}** branşında analiz bekleyen **{len(secili_ders_bekleyenler)}** yanlış soru var.")
-    
+
                 analiz_state_key = f"ai_analiz_sonuc_{secili_id}_{sec_ai_ders}"
-    
+
                 if st.button(f"🔍 {sec_ai_ders} Yanlışlarını Analiz Et", use_container_width=True, key=f"btn_ai_analiz_{secili_id}"):
                     with st.spinner("Yapay zeka öğrencinin yanlış sorularını inceliyor..."):
                         try:
@@ -2653,17 +2698,17 @@ if not df.empty:
                             st.session_state[analiz_state_key] = sonuc
                         except Exception as e:
                             st.error(f"AI analizi sırasında hata oluştu: {e}")
-    
+
                 if analiz_state_key in st.session_state:
                     analiz_veri = st.session_state[analiz_state_key]
                     tespit_konu_metni = analiz_veri.get("tespit_edilen_konular", "")
                     hata_ozeti_metni = analiz_veri.get("hata_ozeti", "")
-    
+
                     with st.container(border=True):
                         st.success(f"🎯 **Şu Konularda Eksik Tespit Edildi:** {tespit_konu_metni}")
                         if hata_ozeti_metni:
                             st.write(f"🩺 **Hata Analizi:** {hata_ozeti_metni}")
-    
+
                         st.markdown("**❓ Bu konudan kaç soruluk branş denemesi yazayım?**")
                         a_c1, a_c2 = st.columns(2)
                         with a_c1:
@@ -2682,9 +2727,9 @@ if not df.empty:
                                 index=1,
                                 key=f"ai_zorluk_{secili_id}_{sec_ai_ders}"
                             )
-    
-                        st.caption("ℹ️ Onayladığında branş denemesi oluşturulur ve hafıza dolmaması için kaynak fotoğraflar Storage'dan otomatik silinir (konu kayıtları sistemde kalır).")
-    
+
+                        st.caption("ℹ️ Onayladığında branş denemesi oluşturulur ve kaynak fotoğraflar Storage'dan otomatik silinir (konu kayıtları sistemde kalır).")
+
                         if st.button(
                             f"🚀 Onayla ve {istenen_soru_sayisi} Soruluk {sec_ai_ders} Denemesi Oluştur",
                             type="primary",
@@ -2703,55 +2748,159 @@ if not df.empty:
                                         secili_ders_bekleyenler
                                     )
                                     del st.session_state[analiz_state_key]
-                                    st.success(f"✅ '{d_baslik}' ({uretilen_adet} soru) oluşturuldu ve kaynak fotoğraflar otomatik temizlendi!")
+                                    st.success(f"✅ '{d_baslik}' ({uretilen_adet} soru) oluşturuldu ve kaynak fotoğraflar temizlendi!")
                                     st.rerun()
                                 except Exception as e:
                                     st.error(f"Deneme üretilirken hata oluştu: {e}")
-    
+
         st.divider()
-    
-        # --- 3. BRANŞ BAZINDA BİRİKEN YANLIŞ SORU HAVUZU ---
-        st.markdown("#### 📚 Branş Bazında Yanlış Soru Havuzu")
-    
+
+        # --- 3. DERS BAZLI KUTUCUKLAR (MATEMATİK VB. KLASÖR GÖRÜNÜMÜ) ---
+        st.markdown("#### 📂 Ders Kutucukları & Konu Bazlı Yanlış Sorular")
+
         if not havuz_kayitlari:
             st.info("Bu öğrenci için henüz yanlış soru kaydı bulunmuyor.")
         else:
             bekleyen_sayisi = len(bekleyen_tum)
             uretildi_sayisi = sum(1 for k in havuz_kayitlari if k.get("durum") == "deneme_uretildi")
-    
+
             m1, m2, m3 = st.columns(3)
             m1.metric("Toplam Kayıt", len(havuz_kayitlari))
             m2.metric("Deneme Bekleyen", bekleyen_sayisi)
             m3.metric("Denemeye Dönüşen", uretildi_sayisi)
-    
-            filtre_dersler = ["Tümü"] + sorted(list({k.get("ders", "") for k in havuz_kayitlari if k.get("ders")}))
-            sec_filtre_ders = st.selectbox("Branşa Göre Filtrele:", filtre_dersler, key=f"ys_filtre_{secili_id}")
-    
-            gorunecek_kayitlar = [
-                k for k in havuz_kayitlari
-                if sec_filtre_ders == "Tümü" or k.get("ders") == sec_filtre_ders
-            ]
-    
-            for kayit in gorunecek_kayitlar:
-                durum_etiketi = "⏳ Bekliyor" if kayit.get("durum") == "bekliyor" else "✅ Deneme Üretildi (Foto Silindi)"
-                baslik_satiri = f"{kayit.get('ders')} • {kayit.get('konu')} — {durum_etiketi}"
-                with st.expander(baslik_satiri, expanded=False):
-                    st.write(f"**Tarih:** {str(kayit.get('olusturulma_tarihi', ''))[:16]}")
-                    if kayit.get("ogrenci_notu"):
-                        st.write(f"**Not:** {kayit.get('ogrenci_notu')}")
-                    if kayit.get("ai_tespit_konu"):
-                        st.write(f"**AI Tespit Konusu:** {kayit.get('ai_tespit_konu')}")
-                    if kayit.get("ai_hata_analizi"):
-                        st.write(f"**AI Hata Özeti:** {kayit.get('ai_hata_analizi')}")
-    
-                    if not kayit.get("foto_silindi") and kayit.get("storage_yolu"):
-                        try:
-                            public_url = supabase.storage.from_(BUCKET_ADI).get_public_url(kayit["storage_yolu"])
-                            st.image(public_url, caption=f"{kayit.get('ders')} - {kayit.get('konu')}", use_container_width=True)
-                        except Exception:
-                            st.caption("Görsel bağlantısı şu an görüntülenemedi.")
+
+            ders_gruplari = {}
+            for k in havuz_kayitlari:
+                d_adi = k.get("ders") or "Diğer"
+                ders_gruplari.setdefault(d_adi, []).append(k)
+
+            for d_adi, ders_sorulari in ders_gruplari.items():
+                d_bekleyen = sum(1 for s in ders_sorulari if s.get("durum") == "bekliyor")
+                kutu_basligi = f"📁 {d_adi} Kutusu ({len(ders_sorulari)} Soru • {d_bekleyen} Bekleyen)"
+
+                with st.expander(kutu_basligi, expanded=(d_adi == "Matematik")):
+                    konu_gruplari = {}
+                    for s in ders_sorulari:
+                        k_adi = s.get("konu") or "Konu Belirtilmemiş"
+                        konu_gruplari.setdefault(k_adi, []).append(s)
+
+                    for k_adi, konu_sorulari in konu_gruplari.items():
+                        st.markdown(f"**🏷️ {k_adi}** *({len(konu_sorulari)} soru)*")
+                        for kayit in konu_sorulari:
+                            durum_rozeti = "⏳ Bekliyor" if kayit.get("durum") == "bekliyor" else "✅ Deneme Üretildi (Foto Silindi)"
+                            tarih_str = str(kayit.get("olusturulma_tarihi", ""))[:16]
+                            satir = f"- {tarih_str} • **{k_adi}** — {durum_rozeti}"
+                            if kayit.get("ogrenci_notu"):
+                                satir += f" *(Not: {kayit.get('ogrenci_notu')})*"
+                            st.markdown(satir)
+
+                            if kayit.get("ai_tespit_konu"):
+                                st.caption(f"🎯 AI Tespit: {kayit.get('ai_tespit_konu')}")
+                            if not kayit.get("foto_silindi") and kayit.get("storage_yolu"):
+                                try:
+                                    public_url = supabase.storage.from_(BUCKET_ADI).get_public_url(kayit["storage_yolu"])
+                                    st.image(public_url, caption=f"{d_adi} • {k_adi}", use_container_width=True)
+                                except Exception:
+                                    st.caption("Görsel bağlantısı şu an görüntülenemedi.")
+                            else:
+                                st.caption("🗑️ Deneme üretildiği için fotoğraf Storage'dan silindi; ders ve konu kaydı korundu.")
+                        st.markdown("---")
+
+        st.divider()
+
+        # --- 4. HAZIRLANAN AI BRANŞ DENEMELERİ & ÇÖZÜM EKRANI ---
+        st.markdown("#### 📝 Hazırlanan AI Branş Denemeleri")
+
+        res_denemeler = (
+            supabase.table("ai_denemeler")
+            .select("*")
+            .eq("ogrenci_id", secili_id)
+            .order("id", desc=True)
+            .execute()
+        )
+        ai_deneme_listesi = res_denemeler.data or []
+
+        if not ai_deneme_listesi:
+            st.info("Bu öğrenci için henüz oluşturulmuş AI branş denemesi yok.")
+        else:
+            for d in ai_deneme_listesi:
+                d_id = d["id"]
+                d_durum = "✅ Tamamlandı" if d.get("durum") == "tamamlandi" else "⏳ Çözülmeyi Bekliyor"
+                with st.expander(f"{d.get('baslik')} ({d.get('soru_sayisi')} Soru) — {d_durum}", expanded=(d.get("durum") != "tamamlandi")):
+                    st.write(f"**Branş:** {d.get('ders')} | **Odak Konular:** {d.get('tespit_edilen_konular')}")
+                    sorular = d.get("sorular_json") or []
+
+                    if d.get("durum") != "tamamlandi":
+                        verilen_cevaplar = {}
+                        for s in sorular:
+                            s_no = s.get("soru_no")
+                            st.markdown(f"**Soru {s_no}** *({s.get('konu', '')})*")
+                            st.write(s.get("soru", ""))
+                            secenekler_dict = s.get("secenekler") or {}
+                            secenek_etiketleri = [f"{harf}) {metin}" for harf, metin in secenekler_dict.items()]
+                            secim = st.radio(
+                                f"Soru {s_no} Cevabın:",
+                                secenek_etiketleri,
+                                index=None,
+                                key=f"ai_cevap_{d_id}_{s_no}"
+                            )
+                            verilen_cevaplar[str(s_no)] = secim.split(")")[0] if secim else ""
+                            st.markdown("---")
+
+                        if st.button("✅ Denemeyi Bitir ve Sonucu Hesapla", type="primary", use_container_width=True, key=f"btn_ai_bitir_{d_id}"):
+                            dogru = 0
+                            yanlis = 0
+                            bos = 0
+                            for s in sorular:
+                                s_no_str = str(s.get("soru_no"))
+                                dogru_sik = str(s.get("dogru_cevap", "")).strip()
+                                ogr_sik = verilen_cevaplar.get(s_no_str, "")
+                                if not ogr_sik:
+                                    bos += 1
+                                elif ogr_sik == dogru_sik:
+                                    dogru += 1
+                                else:
+                                    yanlis += 1
+                            net = round(dogru - (yanlis / 4.0), 2)
+
+                            supabase.table("ai_deneme_sonuclari").insert({
+                                "deneme_id": int(d_id),
+                                "ogrenci_id": int(secili_id),
+                                "verilen_cevaplar_json": verilen_cevaplar,
+                                "dogru_sayisi": dogru,
+                                "yanlis_sayisi": yanlis,
+                                "bos_sayisi": bos,
+                                "net_sayisi": net
+                            }).execute()
+
+                            supabase.table("ai_denemeler").update({"durum": "tamamlandi"}).eq("id", d_id).execute()
+                            st.success(f"Deneme tamamlandı! Doğru: {dogru} | Yanlış: {yanlis} | Boş: {bos} | Net: {net}")
+                            st.rerun()
                     else:
-                        st.caption("🗑️ Deneme oluşturulduğu için fotoğraf Storage'dan silindi; ders ve konu kaydı korundu.")     
+                        res_sonuc = (
+                            supabase.table("ai_deneme_sonuclari")
+                            .select("*")
+                            .eq("deneme_id", d_id)
+                            .order("id", desc=True)
+                            .limit(1)
+                            .execute()
+                        )
+                        sonuc_kaydi = (res_sonuc.data or [None])[0]
+                        if sonuc_kaydi:
+                            s1, s2, s3, s4 = st.columns(4)
+                            s1.metric("Doğru", sonuc_kaydi.get("dogru_sayisi", 0))
+                            s2.metric("Yanlış", sonuc_kaydi.get("yanlis_sayisi", 0))
+                            s3.metric("Boş", sonuc_kaydi.get("bos_sayisi", 0))
+                            s4.metric("Net", sonuc_kaydi.get("net_sayisi", 0))
+
+                        cevap_haritasi = (sonuc_kaydi or {}).get("verilen_cevaplar_json") or {}
+                        for s in sorular:
+                            s_no = str(s.get("soru_no"))
+                            dogru_sik = s.get("dogru_cevap", "")
+                            ogr_sik = cevap_haritasi.get(s_no, "Boş")
+                            durum_ikon = "✅" if ogr_sik == dogru_sik else ("⚪" if ogr_sik == "Boş" else "❌")
+                            st.markdown(f"{durum_ikon} **Soru {s_no}:** Senin Cevabın: **{ogr_sik}** | Doğru Cevap: **{dogru_sik}**")
+                            st.caption(f"Çözüm: {s.get('aciklama', '')}")    
 # --- DENEME ANALİZİ VE NET TAKİBİ ---
     with tab5:
         col_veri_giris, col_grafik = st.columns([1, 2])
