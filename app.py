@@ -2353,49 +2353,49 @@ if not df.empty:
             st.info("Henüz atanmış bir ödev bulunmuyor.")
 
 
-# --- YANLIŞ SORU HAVUZU & AI BRANŞ DENEMESİ (ADIM 2 + ADIM 3 + ADIM 4) ---
+# --- YANLIŞ SORU HAVUZU & AI BRANŞ DENEMESİ (OPTİK OKUYUCU + AI KONTROL + GÜNCELLE/SİL) ---
     with tab_ai:
         import uuid
         import json
         import io
+        import re
         from PIL import Image
+        from fpdf import FPDF
         from google import genai
         from google.genai import types
 
-        st.markdown("### 🧠 Yanlış Soru Havuzu & AI Branş Denemesi")
-
         BUCKET_ADI = "yanlis-sorular"
         MODEL_ADI = "gemini-3.8-flash"
-        DERS_KONULARI = {
-            "Türkçe": [
-                "Sözcükte Anlam", "Cümlede Anlam", "Paragraf", "Ses Bilgisi",
-                "Yazım Kuralları", "Noktalama İşaretleri", "Sözcük Türleri", "Cümlenin Ögeleri", "Diğer"
-            ],
-            "Matematik": [
-                "Temel Kavramlar", "Sayı ve Kesir Problemleri", "Üslü / Köklü İfadeler",
-                "Mutlak Değer / Eşitsizlik", "Fonksiyonlar", "Polinomlar",
-                "Logaritma / Diziler", "Trigonometri", "Türev / İntegral", "Diğer"
-            ],
-            "Geometri": [
-                "Üçgende Açılar ve Uzunluk", "Üçgende Alan", "Çokgenler ve Dörtgenler",
-                "Çember ve Daire", "Analitik Geometri", "Katı Cisimler", "Diğer"
-            ],
-            "Fizik": [
-                "Fizik Bilimine Giriş ve Madde", "Hareket ve Kuvvet", "İş, Güç ve Enerji",
-                "Elektrik ve Manyetizma", "Optik ve Dalgalar", "Diğer"
-            ],
-            "Kimya": [
-                "Kimya Bilimi ve Atom", "Periyodik Sistem ve Etkileşimler",
-                "Mol ve Kimyasal Hesaplamalar", "Çözeltiler ve Tepkimeler", "Diğer"
-            ],
-            "Biyoloji": [
-                "Canlıların Temel Bileşenleri", "Hücre ve Bölünmeler",
-                "Kalıtım ve Ekoloji", "Sistemler", "Diğer"
-            ],
-            "Sosyal Bilimler": [
-                "Tarih", "Coğrafya", "Felsefe", "Din Kültürü", "Diğer"
-            ],
-        }
+        DERS_LISTESI = [
+            "Matematik", "Geometri", "Türkçe", "Fizik",
+            "Kimya", "Biyoloji", "Sosyal Bilimler"
+        ]
+
+        # Şık Karşılama Alanı (Koyu Lacivert & Altın Vurgu)
+        st.markdown(
+            """
+            <div style="
+                background: linear-gradient(135deg, #0B192C 0%, #162B4D 100%);
+                border-left: 5px solid #D4AF37;
+                border-radius: 12px;
+                padding: 20px 24px;
+                margin-bottom: 18px;
+                color: #F8FAFC;
+            ">
+                <div style="font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #FACC15; font-weight: 700; margin-bottom: 6px;">
+                    emirhoca_matematik • Yapay Zeka Deneme Stüdyosu
+                </div>
+                <div style="font-size: 22px; font-weight: 700; color: #FFFFFF; margin-bottom: 6px;">
+                    Yanlış Soru Havuzu & Optik Okuyuculu Branş Denemesi
+                </div>
+                <div style="font-size: 14px; color: #CBD5E1; line-height: 1.5;">
+                    Yanlış soruları toplu yükle, PDF denemeyi son sayfadaki <strong>optik okuyucu</strong> ile çıktı al,
+                    kodladığın optik kağıdın fotoğrafını yükle ve yapay zeka netini saniyeler içinde hesaplasın.
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
         def gemini_istemci_getir():
             api_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -2414,18 +2414,293 @@ if not df.empty:
                 temiz = "\n".join(satirlar).strip()
             return json.loads(temiz)
 
-        def konu_metni_birleştir(secili_konu, manuel_konu):
-            manuel = (manuel_konu or "").strip()
-            if secili_konu == "Diğer":
-                return manuel
-            if manuel and manuel.lower() != secili_konu.lower():
-                return f"{secili_konu} - {manuel}"
-            return secili_konu
+        def matematik_ifade_duzelt(metin):
+            if not metin:
+                return ""
+            s = str(metin)
+            s = s.replace("$$", "").replace("$", "")
+            s = re.sub(r"\\text\{([^}]*)\}", r"\1", s)
+            s = re.sub(r"\\mathrm\{([^}]*)\}", r"\1", s)
+            s = re.sub(r"\\mathbf\{([^}]*)\}", r"\1", s)
+            s = s.replace("\\times", " x ").replace("\\cdot", " . ").replace("\\div", " / ")
 
-        def toplu_yanlis_soru_yukle(ogr_id, ders_adi, final_konu, not_metni, yuklenen_dosyalar):
-            final_konu = (final_konu or "").strip()
-            if not final_konu:
-                return False, "Lütfen bir konu seçin veya manuel konu başlığı yazın."
+            ust_harita = {
+                "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+                "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+                "+": "⁺", "-": "⁻", "n": "ⁿ", "x": "ˣ"
+            }
+            alt_harita = {
+                "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄",
+                "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉",
+                "n": "ₙ", "i": "ᵢ", "k": "ₖ"
+            }
+
+            def _ust_cevir(match):
+                parca = match.group(1) or match.group(2) or ""
+                if all(ch in ust_harita for ch in parca):
+                    return "".join(ust_harita[ch] for ch in parca)
+                return f"^({parca})"
+
+            def _alt_cevir(match):
+                parca = match.group(1) or match.group(2) or ""
+                if all(ch in alt_harita for ch in parca):
+                    return "".join(alt_harita[ch] for ch in parca)
+                return f"_({parca})"
+
+            s = re.sub(r"\^\{([^}]+)\}|\^([0-9A-Za-z+-]+)", _ust_cevir, s)
+            s = re.sub(r"_\{([^}]+)\}|_([0-9A-Za-z]+)", _alt_cevir, s)
+            return s
+
+        def pdf_icin_guvenli_metin(metin):
+            s = matematik_ifade_duzelt(metin)
+            donusum = {
+                "ğ": "g", "Ğ": "G",
+                "ü": "u", "Ü": "U",
+                "ş": "s", "Ş": "S",
+                "ı": "i", "İ": "I",
+                "ö": "o", "Ö": "O",
+                "ç": "c", "Ç": "C",
+                "²": "^2", "³": "^3", "⁰": "^0", "¹": "^1", "⁴": "^4",
+                "⁵": "^5", "⁶": "^6", "⁷": "^7", "⁸": "^8", "⁹": "^9",
+                "ₙ": "_n", "₁": "_1", "₂": "_2",
+                "≤": "<=", "≥": ">=", "≠": "!=", "≈": "~",
+                "—": "-", "–": "-", "•": "*", "…": "...",
+                "“": '"', "”": '"', "‘": "'", "’": "'"
+            }
+            for k, v in donusum.items():
+                s = s.replace(k, v)
+            return s.encode("latin-1", errors="replace").decode("latin-1")
+
+        def deneme_pdf_olustur(deneme_kaydi, cevap_anahtari_ekle=True):
+            pdf = FPDF(orientation="P", unit="mm", format="A4")
+            pdf.set_auto_page_break(auto=True, margin=15)
+            pdf.add_page()
+
+            # Üst Başlık Bandı
+            pdf.set_fill_color(11, 25, 44)
+            pdf.rect(10, 10, 190, 22, style="F")
+            pdf.set_xy(14, 13)
+            pdf.set_text_color(250, 204, 21)
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.cell(0, 5, pdf_icin_guvenli_metin("EMIRHOCA_MATEMATIK - KISIYE OZEL BRANS DENEMESI"), ln=1)
+
+            pdf.set_x(14)
+            pdf.set_text_color(255, 255, 255)
+            pdf.set_font("Helvetica", "B", 13)
+            pdf.cell(0, 7, pdf_icin_guvenli_metin(deneme_kaydi.get("baslik", "Brans Denemesi")), ln=1)
+
+            pdf.ln(5)
+            pdf.set_text_color(30, 41, 59)
+            pdf.set_font("Helvetica", "", 10)
+            ogr_ad = secili_ogrenci.get("ad_soyad", f"Ogrenci #{secili_id}") if isinstance(secili_ogrenci, dict) else f"Ogrenci #{secili_id}"
+            ders_str = deneme_kaydi.get("ders", "")
+            konu_str = deneme_kaydi.get("tespit_edilen_konular", "")
+            pdf.multi_cell(0, 5.5, pdf_icin_guvenli_metin(f"Ogrenci: {ogr_ad}   |   Ders: {ders_str}   |   Odak Konular: {konu_str}"))
+            pdf.ln(3)
+            pdf.line(10, pdf.get_y(), 200, pdf.get_y())
+            pdf.ln(4)
+
+            sorular = deneme_kaydi.get("sorular_json") or []
+            for s in sorular:
+                s_no = s.get("soru_no", "")
+                s_konu = s.get("konu", "")
+                s_metin = matematik_ifade_duzelt(s.get("soru", ""))
+
+                pdf.set_font("Helvetica", "B", 10.5)
+                pdf.set_text_color(15, 23, 42)
+                baslik_satiri = f"Soru {s_no}" + (f" ({s_konu})" if s_konu else "")
+                pdf.multi_cell(0, 6, pdf_icin_guvenli_metin(baslik_satiri))
+
+                pdf.set_font("Helvetica", "", 10)
+                pdf.multi_cell(0, 5.5, pdf_icin_guvenli_metin(s_metin))
+                pdf.ln(1.5)
+
+                secenekler = s.get("secenekler") or {}
+                pdf.set_font("Helvetica", "", 9.8)
+                for harf in ["A", "B", "C", "D", "E"]:
+                    if harf in secenekler:
+                        sik_metin = matematik_ifade_duzelt(secenekler[harf])
+                        pdf.multi_cell(0, 5.2, pdf_icin_guvenli_metin(f"   {harf}) {sik_metin}"))
+
+                pdf.ln(3.5)
+
+            # En Arka Sayfa: Optik Okuyucu Kodlama Sayfası
+            pdf.add_page()
+            pdf.set_fill_color(11, 25, 44)
+            pdf.rect(10, 10, 190, 16, style="F")
+            pdf.set_xy(14, 14)
+            pdf.set_text_color(250, 204, 21)
+            pdf.set_font("Helvetica", "B", 12)
+            pdf.cell(0, 8, pdf_icin_guvenli_metin("OPTIK OKUYUCU KODLAMA SAYFASI"), ln=1)
+
+            pdf.ln(4)
+            pdf.set_text_color(30, 41, 59)
+            pdf.set_font("Helvetica", "", 9.5)
+            pdf.multi_cell(
+                0, 5,
+                pdf_icin_guvenli_metin(
+                    "Yonerge: Her soruda isaretlediginiz secenegin kutucugunu koyu ve net sekilde karalayin. "
+                    "Cozum bitince bu sayfanin duz ve net fotografini cekip sistemden yukleyin."
+                )
+            )
+            pdf.ln(4)
+
+            # Sütun başlığı
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.set_fill_color(241, 245, 249)
+            pdf.cell(26, 8, pdf_icin_guvenli_metin("Soru No"), border=1, align="C", fill=True)
+            for sik in ["A", "B", "C", "D", "E"]:
+                pdf.cell(16, 8, sik, border=1, align="C", fill=True)
+            pdf.cell(84, 8, pdf_icin_guvenli_metin("Kodlama Alani"), border=1, align="C", fill=True)
+            pdf.ln(8)
+
+            pdf.set_font("Helvetica", "", 9.5)
+            for idx, s in enumerate(sorular, start=1):
+                s_no = s.get("soru_no", idx)
+                if pdf.get_y() > 265:
+                    pdf.add_page()
+                pdf.cell(26, 8, pdf_icin_guvenli_metin(f"Soru {s_no}"), border=1, align="C")
+                for sik in ["A", "B", "C", "D", "E"]:
+                    x_pos = pdf.get_x()
+                    y_pos = pdf.get_y()
+                    pdf.cell(16, 8, "", border=1, align="C")
+                    # Daire / baloncuk çizimi
+                    pdf.ellipse(x_pos + 5.5, y_pos + 1.8, 4.4, 4.4)
+                    pdf.set_xy(x_pos + 10.3, y_pos + 1.5)
+                    pdf.set_font("Helvetica", "", 7.5)
+                    pdf.cell(4, 5, sik)
+                    pdf.set_font("Helvetica", "", 9.5)
+                    pdf.set_xy(x_pos + 16, y_pos)
+                pdf.cell(84, 8, pdf_icin_guvenli_metin("  [  ] Bos"), border=1, align="L")
+                pdf.ln(8)
+
+            if cevap_anahtari_ekle:
+                pdf.add_page()
+                pdf.set_font("Helvetica", "B", 13)
+                pdf.set_text_color(11, 25, 44)
+                pdf.cell(0, 8, pdf_icin_guvenli_metin("CEVAP ANAHTARI VE COZUM OZETLERI"), ln=1)
+                pdf.ln(2)
+
+                for s in sorular:
+                    s_no = s.get("soru_no", "")
+                    d_cevap = s.get("dogru_cevap", "")
+                    aciklama = matematik_ifade_duzelt(s.get("aciklama", ""))
+                    pdf.set_font("Helvetica", "B", 10)
+                    pdf.set_text_color(15, 23, 42)
+                    pdf.multi_cell(0, 5.5, pdf_icin_guvenli_metin(f"Soru {s_no} -> Dogru Cevap: {d_cevap}"))
+                    if aciklama:
+                        pdf.set_font("Helvetica", "", 9.5)
+                        pdf.set_text_color(51, 65, 85)
+                        pdf.multi_cell(0, 5, pdf_icin_guvenli_metin(f"   Aciklama: {aciklama}"))
+                    pdf.ln(2)
+
+            cikti = pdf.output()
+            if isinstance(cikti, (bytes, bytearray)):
+                return bytes(cikti)
+            return cikti.encode("latin-1", errors="replace")
+
+        def optik_okuyucu_ai_kontrol(deneme_kaydi, optik_dosya):
+            client = gemini_istemci_getir()
+            sorular = deneme_kaydi.get("sorular_json") or []
+            soru_sayisi = len(sorular)
+
+            img_bytes = optik_dosya.getvalue()
+            pil_img = Image.open(io.BytesIO(img_bytes))
+            pil_img.thumbnail((1600, 1600))
+
+            soru_numaralari = [str(s.get("soru_no", idx + 1)) for idx, s in enumerate(sorular)]
+
+            prompt = f"""
+            Sen optik form okuma ve sınav değerlendirme asistanısın.
+            Görselde öğrencinin kodladığı optik okuyucu sayfası bulunuyor.
+            Denemedeki soru numaraları: {', '.join(soru_numaralari)} (Toplam {soru_sayisi} soru).
+
+            Görevin:
+            Görseldeki her soru satırında karalanmış/işaretlenmiş şıkkı ("A", "B", "C", "D" veya "E") tespit et.
+            Eğer bir soruda hiçbir şık karalanmamışsa veya okunamıyorsa "" (boş string) olarak yaz.
+
+            Yanıtını SADECE geçerli bir JSON objesi olarak ver:
+            {{
+                "okunan_cevaplar": {{
+                    "1": "A",
+                    "2": "C",
+                    "3": ""
+                }},
+                "okuma_notu": "Optik formun okunurluğu hakkında kısa not"
+            }}
+            """
+
+            response = client.models.generate_content(
+                model=MODEL_ADI,
+                contents=[pil_img, prompt],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.1
+                )
+            )
+            veri = guvenli_json_coz(response.text)
+            okunan_map = veri.get("okunan_cevaplar") or {}
+
+            dogru = 0
+            yanlis = 0
+            bos = 0
+            detay_satirlari = []
+            temiz_cevaplar = {}
+
+            for idx, s in enumerate(sorular, start=1):
+                s_no_str = str(s.get("soru_no", idx))
+                dogru_sik = str(s.get("dogru_cevap", "")).strip().upper()
+                ogr_sik = str(okunan_map.get(s_no_str, "") or "").strip().upper()
+                if ogr_sik not in ["A", "B", "C", "D", "E"]:
+                    ogr_sik = ""
+                temiz_cevaplar[s_no_str] = ogr_sik
+
+                if not ogr_sik:
+                    bos += 1
+                    durum = "BOS"
+                elif ogr_sik == dogru_sik:
+                    dogru += 1
+                    durum = "DOGRU"
+                else:
+                    yanlis += 1
+                    durum = "YANLIS"
+
+                detay_satirlari.append({
+                    "soru_no": s_no_str,
+                    "konu": s.get("konu", ""),
+                    "ogrenci_cevabi": ogr_sik or "Boş",
+                    "dogru_cevap": dogru_sik,
+                    "durum": durum,
+                    "aciklama": matematik_ifade_duzelt(s.get("aciklama", ""))
+                })
+
+            net = round(dogru - (yanlis / 4.0), 2)
+
+            supabase.table("ai_deneme_sonuclari").insert({
+                "deneme_id": int(deneme_kaydi["id"]),
+                "ogrenci_id": int(deneme_kaydi["ogrenci_id"]),
+                "verilen_cevaplar_json": temiz_cevaplar,
+                "dogru_sayisi": dogru,
+                "yanlis_sayisi": yanlis,
+                "bos_sayisi": bos,
+                "net_sayisi": net
+            }).execute()
+
+            supabase.table("ai_denemeler").update({"durum": "kontrol_edildi"}).eq("id", deneme_kaydi["id"]).execute()
+
+            return {
+                "dogru": dogru,
+                "yanlis": yanlis,
+                "bos": bos,
+                "net": net,
+                "detaylar": detay_satirlari,
+                "okuma_notu": veri.get("okuma_notu", "")
+            }
+
+        def toplu_yanlis_soru_yukle(ogr_id, ders_adi, manuel_konu, not_metni, yuklenen_dosyalar):
+            temiz_konu = (manuel_konu or "").strip()
+            if not temiz_konu:
+                return False, "Lütfen soru konusunu elle yazın."
             if not yuklenen_dosyalar:
                 return False, "Lütfen en az bir soru fotoğrafı seçin."
 
@@ -2450,7 +2725,7 @@ if not df.empty:
                     kayit = {
                         "ogrenci_id": int(ogr_id),
                         "ders": str(ders_adi),
-                        "konu": str(final_konu),
+                        "konu": str(temiz_konu),
                         "ogrenci_notu": str(not_metni or "").strip(),
                         "storage_yolu": dosya_adi,
                         "foto_silindi": False,
@@ -2469,7 +2744,43 @@ if not df.empty:
                 return False, "Hiçbir fotoğraf yüklenemedi: " + " | ".join(hatalar)
             if hatalar:
                 return True, f"{eklenen_sayisi} fotoğraf eklendi, ancak bazı dosyalarda hata oldu: " + " | ".join(hatalar)
-            return True, f"{eklenen_sayisi} adet yanlış soru ({ders_adi} • {final_konu}) havuza eklendi."
+            return True, f"{eklenen_sayisi} adet yanlış soru ({ders_adi} • {temiz_konu}) havuza eklendi."
+
+        def yanlis_soru_guncelle(kayit_id, yeni_ders, yeni_konu, yeni_not):
+            temiz_konu = (yeni_konu or "").strip()
+            if not temiz_konu:
+                return False, "Konu alanı boş bırakılamaz."
+            supabase.table("yanlis_sorular").update({
+                "ders": str(yeni_ders),
+                "konu": temiz_konu,
+                "ogrenci_notu": str(yeni_not or "").strip()
+            }).eq("id", int(kayit_id)).execute()
+            return True, "Yanlış soru kaydı güncellendi."
+
+        def yanlis_soru_sil(kayit):
+            if not kayit.get("foto_silindi") and kayit.get("storage_yolu"):
+                try:
+                    supabase.storage.from_(BUCKET_ADI).remove([kayit["storage_yolu"]])
+                except Exception:
+                    pass
+            supabase.table("yanlis_sorular").delete().eq("id", int(kayit["id"])).execute()
+            return True, "Yanlış soru kaydı silindi."
+
+        def ai_deneme_guncelle(deneme_id, yeni_baslik, yeni_ders, yeni_konular):
+            temiz_baslik = (yeni_baslik or "").strip()
+            if not temiz_baslik:
+                return False, "Deneme başlığı boş bırakılamaz."
+            supabase.table("ai_denemeler").update({
+                "baslik": temiz_baslik,
+                "ders": str(yeni_ders),
+                "tespit_edilen_konular": str(yeni_konular or "").strip()
+            }).eq("id", int(deneme_id)).execute()
+            return True, "Deneme bilgileri güncellendi."
+
+        def ai_deneme_sil(deneme_id):
+            supabase.table("ai_deneme_sonuclari").delete().eq("deneme_id", int(deneme_id)).execute()
+            supabase.table("ai_denemeler").delete().eq("id", int(deneme_id)).execute()
+            return True, "Deneme ve bağlı sonuçları silindi."
 
         def ai_yanlislari_analiz_et(ders_adi, bekleyen_kayitlar):
             client = gemini_istemci_getir()
@@ -2532,7 +2843,7 @@ if not df.empty:
             Kurallar:
             - Tam olarak {soru_sayisi} adet özgün, ÖSYM formatında 5 şıklı (A, B, C, D, E) çoktan seçmeli soru yaz.
             - Sorular doğrudan tespit edilen eksik konulara ve öğrencinin hata yaptığı noktalara odaklansın.
-            - Matematik/Fen sorularında ifadeleri sade, net ve okunabilir yaz (karmaşık ham LaTeX yerine okunaklı semboller veya basit gösterim kullan).
+            - YAZIM KURALI (ÇOK ÖNEMLİ): Asla 10^2, x^3, a_1 gibi caret (^) veya alt çizgi (_) içeren programlama/LaTeX ifadeleri kullanma! Üslü ifadelerde doğrudan üst simge (10², x³, 2⁴) veya açık ifade (10 üssü 2) yaz; matematiksel sembollerde $ işareti veya \\command kullanma.
             - Her soru için tek bir doğru cevap şıkkı ("A", "B", "C", "D" veya "E") ve kısa çözüm açıklaması yaz.
             - Yanıtını SADECE aşağıdaki şemaya uygun geçerli bir JSON objesi olarak ver:
             {{
@@ -2569,6 +2880,13 @@ if not df.empty:
             if not sorular_listesi:
                 raise ValueError("Yapay zeka soru listesi üretemedi, lütfen tekrar deneyin.")
 
+            for s in sorular_listesi:
+                s["soru"] = matematik_ifade_duzelt(s.get("soru", ""))
+                s["aciklama"] = matematik_ifade_duzelt(s.get("aciklama", ""))
+                if isinstance(s.get("secenekler"), dict):
+                    for k_sik, v_sik in s["secenekler"].items():
+                        s["secenekler"][k_sik] = matematik_ifade_duzelt(v_sik)
+
             deneme_baslik = veri.get("baslik") or f"{ders_adi} AI Branş Denemesi ({len(sorular_listesi)} Soru)"
 
             ekleme = supabase.table("ai_denemeler").insert({
@@ -2578,7 +2896,7 @@ if not df.empty:
                 "tespit_edilen_konular": tespit_konular,
                 "soru_sayisi": len(sorular_listesi),
                 "sorular_json": sorular_listesi,
-                "durum": "cozulmeyi_bekliyor"
+                "durum": "pdf_hazir"
             }).execute()
 
             if not ekleme.data:
@@ -2605,23 +2923,19 @@ if not df.empty:
 
             return deneme_baslik, len(sorular_listesi)
 
-        # --- 1. TOPLU YANLIŞ SORU YÜKLEME FORMU ---
+        # --- 1. YANLIŞ SORU YÜKLEME FORMU (DERS SEÇ + MANUEL KONU YAZ) ---
         with st.expander("📤 Yanlış Soru Fotoğraflarını Toplu Yükle", expanded=True):
-            st.caption("Galeriden veya dosyadan birden fazla soru fotoğrafı seç, ders ve konuyu belirle, sonra tek seferde onayla.")
+            st.caption("Dersi seç, konuyu elle yaz ve galeriden birden fazla fotoğraf seçip tek seferde onayla.")
 
-            c_y1, c_y2 = st.columns(2)
-            with c_y1:
-                sec_ders = st.selectbox("Ders Seç:", list(DERS_KONULARI.keys()), key=f"ys_ders_{secili_id}")
-            with c_y2:
-                konu_listesi = DERS_KONULARI.get(sec_ders, ["Diğer"])
-                sec_konu = st.selectbox("Konu Seç:", konu_listesi, key=f"ys_konu_{secili_id}")
-
-            manuel_konu_giris = st.text_input(
-                "Manuel Konu Yaz (İsteğe Bağlı / 'Diğer' Seçildiyse Zorunlu):",
-                placeholder="Örn: Fonksiyonlarda Bileşke, Üçgende Açıortay veya Konu Detayı",
-                key=f"ys_manuel_konu_{secili_id}"
-            )
-            birlesik_konu = konu_metni_birleştir(sec_konu, manuel_konu_giris)
+            c_u1, c_u2 = st.columns([1, 2])
+            with c_u1:
+                sec_ders = st.selectbox("Ders Seç:", DERS_LISTESI, key=f"ys_ders_{secili_id}")
+            with c_u2:
+                manuel_konu_giris = st.text_input(
+                    "Konuyu Elle Yaz:",
+                    placeholder="Örn: Üslü Sayılar, Fonksiyonlar, Paragraf...",
+                    key=f"ys_manuel_konu_{secili_id}"
+                )
 
             ogr_notu_giris = st.text_input(
                 "Kısa Not / Kaynak (İsteğe Bağlı):",
@@ -2637,7 +2951,7 @@ if not df.empty:
             )
 
             if yuklenen_gorseller:
-                st.caption(f"Seçilen fotoğraf sayısı: **{len(yuklenen_gorseller)}** • Konu: **{birlesik_konu or 'Belirtilmedi'}**")
+                st.caption(f"Seçilen fotoğraf: **{len(yuklenen_gorseller)}** • Ders: **{sec_ders}** • Konu: **{manuel_konu_giris or 'Henüz yazılmadı'}**")
                 onizleme_sutunlari = st.columns(min(3, len(yuklenen_gorseller)))
                 for idx, gorsel in enumerate(yuklenen_gorseller):
                     with onizleme_sutunlari[idx % len(onizleme_sutunlari)]:
@@ -2652,7 +2966,7 @@ if not df.empty:
                 ok, mesaj = toplu_yanlis_soru_yukle(
                     secili_id,
                     sec_ders,
-                    birlesik_konu,
+                    manuel_konu_giris,
                     ogr_notu_giris,
                     yuklenen_gorseller
                 )
@@ -2675,7 +2989,7 @@ if not df.empty:
         # --- 2. KOÇ / ADMIN PANELİ: YAPAY ZEKA ANALİZİ VE BRANŞ DENEMESİ ÜRETİMİ ---
         if st.session_state.get("rol") == "ADMIN":
             st.divider()
-            st.markdown("#### 🤖 Koç AI Asistanı — Eksik Tespiti & Branş Denemesi Hazırlama")
+            st.markdown("#### 🤖 Koç AI Asistanı — Eksik Tespiti & Optik Okuyuculu Branş Denemesi")
 
             if not bekleyen_tum:
                 st.info("Şu an analiz bekleyen yeni yanlış soru bulunmuyor.")
@@ -2728,7 +3042,7 @@ if not df.empty:
                                 key=f"ai_zorluk_{secili_id}_{sec_ai_ders}"
                             )
 
-                        st.caption("ℹ️ Onayladığında branş denemesi oluşturulur ve kaynak fotoğraflar Storage'dan otomatik silinir (konu kayıtları sistemde kalır).")
+                        st.caption("ℹ️ Onayladığında son sayfasında optik okuyucu bulunan PDF deneme oluşturulur ve kaynak fotoğraflar Storage'dan otomatik silinir.")
 
                         if st.button(
                             f"🚀 Onayla ve {istenen_soru_sayisi} Soruluk {sec_ai_ders} Denemesi Oluştur",
@@ -2755,7 +3069,7 @@ if not df.empty:
 
         st.divider()
 
-        # --- 3. DERS BAZLI KUTUCUKLAR (MATEMATİK VB. KLASÖR GÖRÜNÜMÜ) ---
+        # --- 3. DERS KUTUCUKLARI (GÜNCELLE & SİL BUTONLARI İLE) ---
         st.markdown("#### 📂 Ders Kutucukları & Konu Bazlı Yanlış Sorular")
 
         if not havuz_kayitlari:
@@ -2787,6 +3101,7 @@ if not df.empty:
                     for k_adi, konu_sorulari in konu_gruplari.items():
                         st.markdown(f"**🏷️ {k_adi}** *({len(konu_sorulari)} soru)*")
                         for kayit in konu_sorulari:
+                            k_id = kayit["id"]
                             durum_rozeti = "⏳ Bekliyor" if kayit.get("durum") == "bekliyor" else "✅ Deneme Üretildi (Foto Silindi)"
                             tarih_str = str(kayit.get("olusturulma_tarihi", ""))[:16]
                             satir = f"- {tarih_str} • **{k_adi}** — {durum_rozeti}"
@@ -2804,12 +3119,40 @@ if not df.empty:
                                     st.caption("Görsel bağlantısı şu an görüntülenemedi.")
                             else:
                                 st.caption("🗑️ Deneme üretildiği için fotoğraf Storage'dan silindi; ders ve konu kaydı korundu.")
+
+                            # Güncelle & Sil Kontrolleri
+                            c_gunc, c_sil = st.columns(2)
+                            duzenle_key = f"duzenle_ys_{k_id}"
+                            with c_gunc:
+                                if st.button("✏️ Güncelle", key=f"btn_ys_gunc_ac_{k_id}", use_container_width=True):
+                                    st.session_state[duzenle_key] = not st.session_state.get(duzenle_key, False)
+                            with c_sil:
+                                if st.button("🗑️ Sil", key=f"btn_ys_sil_{k_id}", use_container_width=True):
+                                    _, s_mesaj = yanlis_soru_sil(kayit)
+                                    st.success(s_mesaj)
+                                    st.rerun()
+
+                            if st.session_state.get(duzenle_key, False):
+                                with st.container(border=True):
+                                    y_ders_idx = DERS_LISTESI.index(kayit.get("ders")) if kayit.get("ders") in DERS_LISTESI else 0
+                                    y_ders = st.selectbox("Ders:", DERS_LISTESI, index=y_ders_idx, key=f"ys_ed_ders_{k_id}")
+                                    y_konu = st.text_input("Konu:", value=kayit.get("konu", ""), key=f"ys_ed_konu_{k_id}")
+                                    y_not = st.text_input("Not:", value=kayit.get("ogrenci_notu", ""), key=f"ys_ed_not_{k_id}")
+                                    if st.button("💾 Değişiklikleri Kaydet", type="primary", key=f"btn_ys_kaydet_{k_id}"):
+                                        ok_g, m_g = yanlis_soru_guncelle(k_id, y_ders, y_konu, y_not)
+                                        if ok_g:
+                                            st.session_state[duzenle_key] = False
+                                            st.success(m_g)
+                                            st.rerun()
+                                        else:
+                                            st.error(m_g)
+
                         st.markdown("---")
 
         st.divider()
 
-        # --- 4. HAZIRLANAN AI BRANŞ DENEMELERİ & ÇÖZÜM EKRANI ---
-        st.markdown("#### 📝 Hazırlanan AI Branş Denemeleri")
+        # --- 4. HAZIRLANAN AI BRANŞ DENEMELERİ (PDF + OPTİK OKUYUCU KONTROL + GÜNCELLE/SİL) ---
+        st.markdown("#### 📄 Hazırlanan AI Branş Denemeleri (PDF İndir & Optik Okuyucu Kontrol)")
 
         res_denemeler = (
             supabase.table("ai_denemeler")
@@ -2825,59 +3168,94 @@ if not df.empty:
         else:
             for d in ai_deneme_listesi:
                 d_id = d["id"]
-                d_durum = "✅ Tamamlandı" if d.get("durum") == "tamamlandi" else "⏳ Çözülmeyi Bekliyor"
-                with st.expander(f"{d.get('baslik')} ({d.get('soru_sayisi')} Soru) — {d_durum}", expanded=(d.get("durum") != "tamamlandi")):
+                d_durum = "📊 Optik Kontrol Edildi" if d.get("durum") == "kontrol_edildi" else "📄 PDF Hazır"
+                with st.expander(f"📘 {d.get('baslik')} ({d.get('soru_sayisi')} Soru) — {d_durum}", expanded=True):
                     st.write(f"**Branş:** {d.get('ders')} | **Odak Konular:** {d.get('tespit_edilen_konular')}")
-                    sorular = d.get("sorular_json") or []
 
-                    if d.get("durum") != "tamamlandi":
-                        verilen_cevaplar = {}
-                        for s in sorular:
-                            s_no = s.get("soru_no")
-                            st.markdown(f"**Soru {s_no}** *({s.get('konu', '')})*")
-                            st.write(s.get("soru", ""))
-                            secenekler_dict = s.get("secenekler") or {}
-                            secenek_etiketleri = [f"{harf}) {metin}" for harf, metin in secenekler_dict.items()]
-                            secim = st.radio(
-                                f"Soru {s_no} Cevabın:",
-                                secenek_etiketleri,
-                                index=None,
-                                key=f"ai_cevap_{d_id}_{s_no}"
-                            )
-                            verilen_cevaplar[str(s_no)] = secim.split(")")[0] if secim else ""
-                            st.markdown("---")
-
-                        if st.button("✅ Denemeyi Bitir ve Sonucu Hesapla", type="primary", use_container_width=True, key=f"btn_ai_bitir_{d_id}"):
-                            dogru = 0
-                            yanlis = 0
-                            bos = 0
-                            for s in sorular:
-                                s_no_str = str(s.get("soru_no"))
-                                dogru_sik = str(s.get("dogru_cevap", "")).strip()
-                                ogr_sik = verilen_cevaplar.get(s_no_str, "")
-                                if not ogr_sik:
-                                    bos += 1
-                                elif ogr_sik == dogru_sik:
-                                    dogru += 1
-                                else:
-                                    yanlis += 1
-                            net = round(dogru - (yanlis / 4.0), 2)
-
-                            supabase.table("ai_deneme_sonuclari").insert({
-                                "deneme_id": int(d_id),
-                                "ogrenci_id": int(secili_id),
-                                "verilen_cevaplar_json": verilen_cevaplar,
-                                "dogru_sayisi": dogru,
-                                "yanlis_sayisi": yanlis,
-                                "bos_sayisi": bos,
-                                "net_sayisi": net
-                            }).execute()
-
-                            supabase.table("ai_denemeler").update({"durum": "tamamlandi"}).eq("id", d_id).execute()
-                            st.success(f"Deneme tamamlandı! Doğru: {dogru} | Yanlış: {yanlis} | Boş: {bos} | Net: {net}")
+                    # Deneme Güncelle & Sil Butonları
+                    d_c1, d_c2 = st.columns(2)
+                    d_duzenle_key = f"duzenle_deneme_{d_id}"
+                    with d_c1:
+                        if st.button("✏️ Denemeyi Güncelle", key=f"btn_d_gunc_ac_{d_id}", use_container_width=True):
+                            st.session_state[d_duzenle_key] = not st.session_state.get(d_duzenle_key, False)
+                    with d_c2:
+                        if st.button("🗑️ Denemeyi Sil", key=f"btn_d_sil_{d_id}", use_container_width=True):
+                            _, dm_mesaj = ai_deneme_sil(d_id)
+                            st.success(dm_mesaj)
                             st.rerun()
+
+                    if st.session_state.get(d_duzenle_key, False):
+                        with st.container(border=True):
+                            d_y_baslik = st.text_input("Deneme Başlığı:", value=d.get("baslik", ""), key=f"d_ed_baslik_{d_id}")
+                            d_y_ders_idx = DERS_LISTESI.index(d.get("ders")) if d.get("ders") in DERS_LISTESI else 0
+                            d_y_ders = st.selectbox("Branş:", DERS_LISTESI, index=d_y_ders_idx, key=f"d_ed_ders_{d_id}")
+                            d_y_konu = st.text_input("Odak Konular:", value=d.get("tespit_edilen_konular", ""), key=f"d_ed_konu_{d_id}")
+                            if st.button("💾 Deneme Değişikliklerini Kaydet", type="primary", key=f"btn_d_kaydet_{d_id}"):
+                                ok_dg, mg_d = ai_deneme_guncelle(d_id, d_y_baslik, d_y_ders, d_y_konu)
+                                if ok_dg:
+                                    st.session_state[d_duzenle_key] = False
+                                    st.success(mg_d)
+                                    st.rerun()
+                                else:
+                                    st.error(mg_d)
+
+                    cevap_dahil = st.checkbox(
+                        "Cevap anahtarı ve çözüm özetlerini PDF'in son sayfasına ekle (Optik okuyucu en arka sayfadan bir önceki sayfada kalır)",
+                        value=False,
+                        key=f"pdf_cevap_{d_id}"
+                    )
+
+                    pdf_baytlari = deneme_pdf_olustur(d, cevap_anahtari_ekle=cevap_dahil)
+                    temiz_dosya_adi = re.sub(r"[^A-Za-z0-9_-]+", "_", str(d.get("baslik", "brans_denemesi"))).strip("_") + ".pdf"
+
+                    st.download_button(
+                        label="⬇️ Denemeyi ve Optik Okuyucuyu PDF Olarak İndir",
+                        data=pdf_baytlari,
+                        file_name=temiz_dosya_adi,
+                        mime="application/pdf",
+                        type="primary",
+                        use_container_width=True,
+                        key=f"btn_pdf_indir_{d_id}"
+                    )
+
+                    # Optik Okuyucu Fotoğrafı Yükleme & AI Kontrol Alanı
+                    st.markdown("##### 📷 Kodlanmış Optik Okuyucu Fotoğrafını Yükle & AI ile Kontrol Et")
+                    optik_gorsel = st.file_uploader(
+                        "Kodladığın Optik Okuyucu Sayfasının Fotoğrafını Seç:",
+                        type=["jpg", "jpeg", "png", "webp"],
+                        key=f"optik_dosya_{d_id}"
+                    )
+                    if optik_gorsel is not None:
+                        st.image(optik_gorsel, caption="Kontrol Edilecek Optik Okuyucu Görseli", use_container_width=True)
+                        if st.button("🤖 Optik Okuyucuyu Yapay Zeka ile Kontrol Et", type="primary", use_container_width=True, key=f"btn_optik_oku_{d_id}"):
+                            with st.spinner("Yapay zeka optik formdaki işaretleri okuyup neti hesaplıyor..."):
+                                try:
+                                    optik_sonuc = optik_okuyucu_ai_kontrol(d, optik_gorsel)
+                                    st.session_state[f"optik_sonuc_{d_id}"] = optik_sonuc
+                                    st.success("Optik okuyucu kontrolü tamamlandı!")
+                                except Exception as e:
+                                    st.error(f"Optik okuyucu kontrolünde hata oluştu: {e}")
+
+                    # Kayıtlı veya yeni okunan sonuç varsa göster
+                    if f"optik_sonuc_{d_id}" in st.session_state:
+                        o_res = st.session_state[f"optik_sonuc_{d_id}"]
+                        k1, k2, k3, k4 = st.columns(4)
+                        k1.metric("Doğru", o_res["dogru"])
+                        k2.metric("Yanlış", o_res["yanlis"])
+                        k3.metric("Boş", o_res["bos"])
+                        k4.metric("Net", o_res["net"])
+                        if o_res.get("okuma_notu"):
+                            st.caption(f"📋 Optik Notu: {o_res['okuma_notu']}")
+                        for satir_detay in o_res.get("detaylar", []):
+                            ikon = "✅" if satir_detay["durum"] == "DOGRU" else ("⚪" if satir_detay["durum"] == "BOS" else "❌")
+                            st.markdown(
+                                f"{ikon} **Soru {satir_detay['soru_no']}:** Kodlanan: **{satir_detay['ogrenci_cevabi']}** | "
+                                f"Doğru: **{satir_detay['dogru_cevap']}**"
+                            )
+                            if satir_detay.get("aciklama"):
+                                st.caption(f"Çözüm: {satir_detay['aciklama']}")
                     else:
-                        res_sonuc = (
+                        res_kayitli_sonuc = (
                             supabase.table("ai_deneme_sonuclari")
                             .select("*")
                             .eq("deneme_id", d_id)
@@ -2885,22 +3263,26 @@ if not df.empty:
                             .limit(1)
                             .execute()
                         )
-                        sonuc_kaydi = (res_sonuc.data or [None])[0]
-                        if sonuc_kaydi:
-                            s1, s2, s3, s4 = st.columns(4)
-                            s1.metric("Doğru", sonuc_kaydi.get("dogru_sayisi", 0))
-                            s2.metric("Yanlış", sonuc_kaydi.get("yanlis_sayisi", 0))
-                            s3.metric("Boş", sonuc_kaydi.get("bos_sayisi", 0))
-                            s4.metric("Net", sonuc_kaydi.get("net_sayisi", 0))
+                        sonuc_satiri = (res_kayitli_sonuc.data or [None])[0]
+                        if sonuc_satiri:
+                            k1, k2, k3, k4 = st.columns(4)
+                            k1.metric("Doğru", sonuc_satiri.get("dogru_sayisi", 0))
+                            k2.metric("Yanlış", sonuc_satiri.get("yanlis_sayisi", 0))
+                            k3.metric("Boş", sonuc_satiri.get("bos_sayisi", 0))
+                            k4.metric("Net", sonuc_satiri.get("net_sayisi", 0))
 
-                        cevap_haritasi = (sonuc_kaydi or {}).get("verilen_cevaplar_json") or {}
+                    # Deneme Soruları Önizleme
+                    sorular = d.get("sorular_json") or []
+                    with st.expander("📋 Deneme Sorularını Ekranda Görüntüle", expanded=False):
                         for s in sorular:
-                            s_no = str(s.get("soru_no"))
-                            dogru_sik = s.get("dogru_cevap", "")
-                            ogr_sik = cevap_haritasi.get(s_no, "Boş")
-                            durum_ikon = "✅" if ogr_sik == dogru_sik else ("⚪" if ogr_sik == "Boş" else "❌")
-                            st.markdown(f"{durum_ikon} **Soru {s_no}:** Senin Cevabın: **{ogr_sik}** | Doğru Cevap: **{dogru_sik}**")
-                            st.caption(f"Çözüm: {s.get('aciklama', '')}")    
+                            s_no = s.get("soru_no")
+                            st.markdown(f"**Soru {s_no}** *({s.get('konu', '')})*")
+                            st.write(matematik_ifade_duzelt(s.get("soru", "")))
+                            secenekler_dict = s.get("secenekler") or {}
+                            for harf in ["A", "B", "C", "D", "E"]:
+                                if harf in secenekler_dict:
+                                    st.markdown(f"**{harf})** {matematik_ifade_duzelt(secenekler_dict[harf])}")
+                            st.markdown("---")    
 # --- DENEME ANALİZİ VE NET TAKİBİ ---
     with tab5:
         col_veri_giris, col_grafik = st.columns([1, 2])
