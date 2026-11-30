@@ -5,3 +5,4 @@ Pillow==10.2.0
 supabase>=2.4.3
 Werkzeug
 google-genai
+fpdf2
