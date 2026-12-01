@@ -1223,14 +1223,14 @@ if not df.empty:
         # 2. SEKMELERİN KİLİTLENMESİ
     if st.session_state['rol'] == "ADMIN":
         sekme_listesi = [
-            "📷 Profil", "📚 Kaynak Yönetimi", "📅 Çalışma Programı", "📝 Ödev Takibi", "🧠 Yanlış Havuzu & AI",
+            "📷 Profil", "📚 Kaynak Yönetimi", "📅 Çalışma Programı", "📝 Ödev Takibi", "🧠 MatKoç AI",
             "📊 Deneme Puanı", "📖 Ders Konuları", "📈 Haftalık Analiz", "👨‍👩‍👧 Veli Bilgilendirme",
             "🗓️ Ajanda", "✏️ Güncelle", "🗑️ Sil"
         ]
     else:
         # Öğrenci girdiğinde son 2 sekme (Güncelle ve Sil) kilitli görünür
         sekme_listesi = [
-            "📷 Profil", "📚 Kaynak Yönetimi", "📅 Çalışma Programı", "📝 Ödev Takibi", "🧠 Yanlış Havuzu & AI",
+            "📷 Profil", "📚 Kaynak Yönetimi", "📅 Çalışma Programı", "📝 Ödev Takibi", "🧠 MatKoç AI",
             "📊 Deneme Puanı", "📖 Ders Konuları", "📈 Haftalık Analiz", "👨‍👩‍👧 Veli Bilgilendirme",
             "🗓️ Ajanda", "✏️ Güncelle", "🗑️ Sil"
         ]
