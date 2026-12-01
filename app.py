@@ -2353,13 +2353,14 @@ if not df.empty:
             st.info("Henüz atanmış bir ödev bulunmuyor.")
 
 
-# --- MATKOÇ AI (ANİMASYONLU GİRİŞ + AI_LOGO.PNG + OPTİK + PDF + GÜNCELLE/SİL) ---
+# --- MATKOÇ AI (ANİMASYONLU GİRİŞ + AI_LOGO.PNG + OPTİK + PDF + GÜNCELLE/SİL + 503 KORUMALI) ---
     with tab_ai:
         import uuid
         import json
         import io
         import re
         import os
+        import time
         import base64
         from PIL import Image
         from fpdf import FPDF
@@ -2368,6 +2369,11 @@ if not df.empty:
 
         BUCKET_ADI = "yanlis-sorular"
         MODEL_ADI = "gemini-3.8-flash"
+        MATKOC_MODELLER = [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite-preview",
+        ]
         LOGO_DOSYASI = "ai_logo.png"
         DERS_LISTESI = [
             "Matematik", "Geometri", "Türkçe", "Fizik",
@@ -2498,6 +2504,33 @@ if not df.empty:
             if not api_key:
                 raise ValueError("Streamlit Secrets içinde GEMINI_API_KEY tanımlı değil.")
             return genai.Client(api_key=api_key)
+
+        def matkoc_gemini_uret(contents, config):
+            client = gemini_istemci_getir()
+            adaylar = []
+            for m in [MODEL_ADI] + MATKOC_MODELLER:
+                if m and m not in adaylar:
+                    adaylar.append(m)
+
+            son_hata = None
+            for model_ad in adaylar:
+                for deneme in range(2):
+                    try:
+                        return client.models.generate_content(
+                            model=model_ad,
+                            contents=contents,
+                            config=config
+                        )
+                    except Exception as exc:
+                        son_hata = exc
+                        hata_str = str(exc)
+                        if any(k in hata_str for k in ["503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "500", "INTERNAL"]):
+                            time.sleep(1.2 * (deneme + 1))
+                            continue
+                        if any(k in hata_str for k in ["404", "NOT_FOUND"]):
+                            break
+                        raise
+            raise son_hata
 
         def guvenli_json_coz(ham_metin):
             temiz = (ham_metin or "").strip()
@@ -2791,13 +2824,12 @@ if not df.empty:
             return cikti.encode("latin-1", errors="replace")
 
         def optik_okuyucu_ai_kontrol(deneme_kaydi, optik_dosya):
-            client = gemini_istemci_getir()
             sorular = deneme_kaydi.get("sorular_json") or []
             soru_sayisi = len(sorular)
 
             img_bytes = optik_dosya.getvalue()
             pil_img = Image.open(io.BytesIO(img_bytes))
-            pil_img.thumbnail((1600, 1600))
+            pil_img.thumbnail((1400, 1400))
 
             soru_numaralari = [str(s.get("soru_no", idx + 1)) for idx, s in enumerate(sorular)]
 
@@ -2821,8 +2853,7 @@ if not df.empty:
             }}
             """
 
-            response = client.models.generate_content(
-                model=MODEL_ADI,
+            response = matkoc_gemini_uret(
                 contents=[pil_img, prompt],
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
@@ -2974,7 +3005,6 @@ if not df.empty:
             return True, "Deneme ve bağlı sonuçları silindi."
 
         def ai_yanlislari_analiz_et(ders_adi, bekleyen_kayitlar):
-            client = gemini_istemci_getir()
             icerikler = []
             konu_ozetleri = []
 
@@ -2988,7 +3018,7 @@ if not df.empty:
                     try:
                         img_bytes = supabase.storage.from_(BUCKET_ADI).download(k["storage_yolu"])
                         pil_img = Image.open(io.BytesIO(img_bytes))
-                        pil_img.thumbnail((1280, 1280))
+                        pil_img.thumbnail((1200, 1200))
                         icerikler.append(f"Görsel {idx} ({k.get('konu')}):")
                         icerikler.append(pil_img)
                     except Exception:
@@ -3010,8 +3040,7 @@ if not df.empty:
             """
             icerikler.append(prompt)
 
-            response = client.models.generate_content(
-                model=MODEL_ADI,
+            response = matkoc_gemini_uret(
                 contents=icerikler,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
@@ -3021,7 +3050,6 @@ if not df.empty:
             return guvenli_json_coz(response.text)
 
         def ai_brans_denemesi_uret(ogr_id, ders_adi, tespit_konular, hata_ozeti, soru_sayisi, zorluk, bekleyen_kayitlar):
-            client = gemini_istemci_getir()
             sinav_turu = secili_ogrenci.get("sinav_turu", "TYT") if isinstance(secili_ogrenci, dict) else "TYT"
 
             prompt = f"""
@@ -3058,8 +3086,7 @@ if not df.empty:
             }}
             """
 
-            response = client.models.generate_content(
-                model=MODEL_ADI,
+            response = matkoc_gemini_uret(
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
