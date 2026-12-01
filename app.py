@@ -2353,7 +2353,7 @@ if not df.empty:
             st.info("Henüz atanmış bir ödev bulunmuyor.")
 
 
-# --- YANLIŞ SORU HAVUZU & AI BRANŞ DENEMESİ (OPTİK OKUYUCU + AI KONTROL + GÜNCELLE/SİL) ---
+# --- YANLIŞ SORU HAVUZU & AI BRANŞ DENEMESİ (ANİMASYONLU GİRİŞ + OPTİK + PDF + GÜNCELLE/SİL) ---
     with tab_ai:
         import uuid
         import json
@@ -2371,26 +2371,78 @@ if not df.empty:
             "Kimya", "Biyoloji", "Sosyal Bilimler"
         ]
 
-        # Şık Karşılama Alanı (Koyu Lacivert & Altın Vurgu)
+        # Animasyonlu Karşılama Girişi (CSS Keyframes)
         st.markdown(
             """
-            <div style="
-                background: linear-gradient(135deg, #0B192C 0%, #162B4D 100%);
-                border-left: 5px solid #D4AF37;
-                border-radius: 12px;
-                padding: 20px 24px;
+            <style>
+            @keyframes aiBannerGiris {
+                0% {
+                    opacity: 0;
+                    transform: translateY(-10px) scale(0.99);
+                }
+                100% {
+                    opacity: 1;
+                    transform: translateY(0) scale(1);
+                }
+            }
+            @keyframes akiskanArkaPlan {
+                0% { background-position: 0% 50%; }
+                50% { background-position: 100% 50%; }
+                100% { background-position: 0% 50%; }
+            }
+            @keyframes nabizRozet {
+                0%, 100% {
+                    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.45);
+                    transform: scale(1);
+                }
+                50% {
+                    box-shadow: 0 0 0 8px rgba(250, 204, 21, 0);
+                    transform: scale(1.03);
+                }
+            }
+            .emirhoca-anim-hero {
+                animation: aiBannerGiris 0.65s ease-out forwards, akiskanArkaPlan 9s ease infinite;
+                background: linear-gradient(120deg, #1E1B4B, #312E81, #78350F, #0F766E, #1E1B4B);
+                background-size: 300% 300%;
+                border-radius: 16px;
+                padding: 22px 26px;
                 margin-bottom: 18px;
-                color: #F8FAFC;
-            ">
-                <div style="font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase; color: #FACC15; font-weight: 700; margin-bottom: 6px;">
-                    emirhoca_matematik • Yapay Zeka Deneme Stüdyosu
-                </div>
-                <div style="font-size: 22px; font-weight: 700; color: #FFFFFF; margin-bottom: 6px;">
-                    Yanlış Soru Havuzu & Optik Okuyuculu Branş Denemesi
-                </div>
-                <div style="font-size: 14px; color: #CBD5E1; line-height: 1.5;">
-                    Yanlış soruları toplu yükle, PDF denemeyi son sayfadaki <strong>optik okuyucu</strong> ile çıktı al,
-                    kodladığın optik kağıdın fotoğrafını yükle ve yapay zeka netini saniyeler içinde hesaplasın.
+                color: #FFFFFF;
+                border: 1px solid rgba(255, 255, 255, 0.18);
+            }
+            .emirhoca-anim-pill {
+                display: inline-block;
+                animation: nabizRozet 2.2s infinite;
+                background: rgba(250, 204, 21, 0.18);
+                border: 1px solid rgba(250, 204, 21, 0.65);
+                color: #FDE047;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 0.8px;
+                padding: 4px 12px;
+                border-radius: 999px;
+                margin-bottom: 10px;
+            }
+            .emirhoca-anim-baslik {
+                font-size: 23px;
+                font-weight: 800;
+                line-height: 1.25;
+                margin-bottom: 6px;
+                color: #FFFFFF;
+            }
+            .emirhoca-anim-alt {
+                font-size: 14px;
+                color: #F1F5F9;
+                line-height: 1.5;
+            }
+            </style>
+
+            <div class="emirhoca-anim-hero">
+                <div class="emirhoca-anim-pill">✦ EMİRHOCA_MATEMATİK • AI DENEME STÜDYOSU</div>
+                <div class="emirhoca-anim-baslik">Akıllı Yanlış Havuzu, Optik Okuyucu & PDF Deneme Üretici</div>
+                <div class="emirhoca-anim-alt">
+                    Yanlış soruları toplu yükle, eksik kazanımları analiz edelim, optik okuyuculu PDF denemeyi indir
+                    ve kodladığın kağıdı okutup netini anında görelim.
                 </div>
             </div>
             """,
@@ -2469,33 +2521,36 @@ if not df.empty:
             }
             for k, v in donusum.items():
                 s = s.replace(k, v)
-            return s.encode("latin-1", errors="replace").decode("latin-1")
+            s = s.encode("latin-1", errors="replace").decode("latin-1")
+            s = re.sub(r"(\S{40})", r"\1 ", s)
+            return s.strip()
 
         def deneme_pdf_olustur(deneme_kaydi, cevap_anahtari_ekle=True):
             pdf = FPDF(orientation="P", unit="mm", format="A4")
+            pdf.set_margins(10, 10, 10)
             pdf.set_auto_page_break(auto=True, margin=15)
             pdf.add_page()
 
             # Üst Başlık Bandı
-            pdf.set_fill_color(11, 25, 44)
+            pdf.set_fill_color(30, 27, 75)
             pdf.rect(10, 10, 190, 22, style="F")
             pdf.set_xy(14, 13)
             pdf.set_text_color(250, 204, 21)
             pdf.set_font("Helvetica", "B", 10)
-            pdf.cell(0, 5, pdf_icin_guvenli_metin("EMIRHOCA_MATEMATIK - KISIYE OZEL BRANS DENEMESI"), ln=1)
+            pdf.cell(182, 5, pdf_icin_guvenli_metin("EMIRHOCA_MATEMATIK - KISIYE OZEL BRANS DENEMESI"), ln=1)
 
-            pdf.set_x(14)
+            pdf.set_xy(14, 19)
             pdf.set_text_color(255, 255, 255)
-            pdf.set_font("Helvetica", "B", 13)
-            pdf.cell(0, 7, pdf_icin_guvenli_metin(deneme_kaydi.get("baslik", "Brans Denemesi")), ln=1)
+            pdf.set_font("Helvetica", "B", 12.5)
+            pdf.cell(182, 7, pdf_icin_guvenli_metin(deneme_kaydi.get("baslik", "Brans Denemesi")), ln=1)
 
-            pdf.ln(5)
+            pdf.set_xy(10, 36)
             pdf.set_text_color(30, 41, 59)
             pdf.set_font("Helvetica", "", 10)
             ogr_ad = secili_ogrenci.get("ad_soyad", f"Ogrenci #{secili_id}") if isinstance(secili_ogrenci, dict) else f"Ogrenci #{secili_id}"
             ders_str = deneme_kaydi.get("ders", "")
             konu_str = deneme_kaydi.get("tespit_edilen_konular", "")
-            pdf.multi_cell(0, 5.5, pdf_icin_guvenli_metin(f"Ogrenci: {ogr_ad}   |   Ders: {ders_str}   |   Odak Konular: {konu_str}"))
+            pdf.multi_cell(190, 5.5, pdf_icin_guvenli_metin(f"Ogrenci: {ogr_ad}   |   Ders: {ders_str}   |   Odak Konular: {konu_str}"))
             pdf.ln(3)
             pdf.line(10, pdf.get_y(), 200, pdf.get_y())
             pdf.ln(4)
@@ -2506,13 +2561,15 @@ if not df.empty:
                 s_konu = s.get("konu", "")
                 s_metin = matematik_ifade_duzelt(s.get("soru", ""))
 
+                pdf.set_x(10)
                 pdf.set_font("Helvetica", "B", 10.5)
                 pdf.set_text_color(15, 23, 42)
                 baslik_satiri = f"Soru {s_no}" + (f" ({s_konu})" if s_konu else "")
-                pdf.multi_cell(0, 6, pdf_icin_guvenli_metin(baslik_satiri))
+                pdf.multi_cell(190, 6, pdf_icin_guvenli_metin(baslik_satiri))
 
+                pdf.set_x(10)
                 pdf.set_font("Helvetica", "", 10)
-                pdf.multi_cell(0, 5.5, pdf_icin_guvenli_metin(s_metin))
+                pdf.multi_cell(190, 5.5, pdf_icin_guvenli_metin(s_metin))
                 pdf.ln(1.5)
 
                 secenekler = s.get("secenekler") or {}
@@ -2520,24 +2577,25 @@ if not df.empty:
                 for harf in ["A", "B", "C", "D", "E"]:
                     if harf in secenekler:
                         sik_metin = matematik_ifade_duzelt(secenekler[harf])
-                        pdf.multi_cell(0, 5.2, pdf_icin_guvenli_metin(f"   {harf}) {sik_metin}"))
+                        pdf.set_x(12)
+                        pdf.multi_cell(188, 5.2, pdf_icin_guvenli_metin(f"{harf}) {sik_metin}"))
 
                 pdf.ln(3.5)
 
             # En Arka Sayfa: Optik Okuyucu Kodlama Sayfası
             pdf.add_page()
-            pdf.set_fill_color(11, 25, 44)
+            pdf.set_fill_color(30, 27, 75)
             pdf.rect(10, 10, 190, 16, style="F")
             pdf.set_xy(14, 14)
             pdf.set_text_color(250, 204, 21)
             pdf.set_font("Helvetica", "B", 12)
-            pdf.cell(0, 8, pdf_icin_guvenli_metin("OPTIK OKUYUCU KODLAMA SAYFASI"), ln=1)
+            pdf.cell(182, 8, pdf_icin_guvenli_metin("OPTIK OKUYUCU KODLAMA SAYFASI"), ln=1)
 
-            pdf.ln(4)
+            pdf.set_xy(10, 30)
             pdf.set_text_color(30, 41, 59)
             pdf.set_font("Helvetica", "", 9.5)
             pdf.multi_cell(
-                0, 5,
+                190, 5,
                 pdf_icin_guvenli_metin(
                     "Yonerge: Her soruda isaretlediginiz secenegin kutucugunu koyu ve net sekilde karalayin. "
                     "Cozum bitince bu sayfanin duz ve net fotografini cekip sistemden yukleyin."
@@ -2545,7 +2603,7 @@ if not df.empty:
             )
             pdf.ln(4)
 
-            # Sütun başlığı
+            pdf.set_x(10)
             pdf.set_font("Helvetica", "B", 10)
             pdf.set_fill_color(241, 245, 249)
             pdf.cell(26, 8, pdf_icin_guvenli_metin("Soru No"), border=1, align="C", fill=True)
@@ -2559,12 +2617,12 @@ if not df.empty:
                 s_no = s.get("soru_no", idx)
                 if pdf.get_y() > 265:
                     pdf.add_page()
+                pdf.set_x(10)
                 pdf.cell(26, 8, pdf_icin_guvenli_metin(f"Soru {s_no}"), border=1, align="C")
                 for sik in ["A", "B", "C", "D", "E"]:
                     x_pos = pdf.get_x()
                     y_pos = pdf.get_y()
                     pdf.cell(16, 8, "", border=1, align="C")
-                    # Daire / baloncuk çizimi
                     pdf.ellipse(x_pos + 5.5, y_pos + 1.8, 4.4, 4.4)
                     pdf.set_xy(x_pos + 10.3, y_pos + 1.5)
                     pdf.set_font("Helvetica", "", 7.5)
@@ -2576,22 +2634,25 @@ if not df.empty:
 
             if cevap_anahtari_ekle:
                 pdf.add_page()
+                pdf.set_x(10)
                 pdf.set_font("Helvetica", "B", 13)
-                pdf.set_text_color(11, 25, 44)
-                pdf.cell(0, 8, pdf_icin_guvenli_metin("CEVAP ANAHTARI VE COZUM OZETLERI"), ln=1)
+                pdf.set_text_color(30, 27, 75)
+                pdf.cell(190, 8, pdf_icin_guvenli_metin("CEVAP ANAHTARI VE COZUM OZETLERI"), ln=1)
                 pdf.ln(2)
 
                 for s in sorular:
                     s_no = s.get("soru_no", "")
                     d_cevap = s.get("dogru_cevap", "")
                     aciklama = matematik_ifade_duzelt(s.get("aciklama", ""))
+                    pdf.set_x(10)
                     pdf.set_font("Helvetica", "B", 10)
                     pdf.set_text_color(15, 23, 42)
-                    pdf.multi_cell(0, 5.5, pdf_icin_guvenli_metin(f"Soru {s_no} -> Dogru Cevap: {d_cevap}"))
+                    pdf.multi_cell(190, 5.5, pdf_icin_guvenli_metin(f"Soru {s_no} -> Dogru Cevap: {d_cevap}"))
                     if aciklama:
+                        pdf.set_x(12)
                         pdf.set_font("Helvetica", "", 9.5)
                         pdf.set_text_color(51, 65, 85)
-                        pdf.multi_cell(0, 5, pdf_icin_guvenli_metin(f"   Aciklama: {aciklama}"))
+                        pdf.multi_cell(188, 5, pdf_icin_guvenli_metin(f"Aciklama: {aciklama}"))
                     pdf.ln(2)
 
             cikti = pdf.output()
@@ -3120,7 +3181,6 @@ if not df.empty:
                             else:
                                 st.caption("🗑️ Deneme üretildiği için fotoğraf Storage'dan silindi; ders ve konu kaydı korundu.")
 
-                            # Güncelle & Sil Kontrolleri
                             c_gunc, c_sil = st.columns(2)
                             duzenle_key = f"duzenle_ys_{k_id}"
                             with c_gunc:
@@ -3172,7 +3232,6 @@ if not df.empty:
                 with st.expander(f"📘 {d.get('baslik')} ({d.get('soru_sayisi')} Soru) — {d_durum}", expanded=True):
                     st.write(f"**Branş:** {d.get('ders')} | **Odak Konular:** {d.get('tespit_edilen_konular')}")
 
-                    # Deneme Güncelle & Sil Butonları
                     d_c1, d_c2 = st.columns(2)
                     d_duzenle_key = f"duzenle_deneme_{d_id}"
                     with d_c1:
@@ -3200,7 +3259,7 @@ if not df.empty:
                                     st.error(mg_d)
 
                     cevap_dahil = st.checkbox(
-                        "Cevap anahtarı ve çözüm özetlerini PDF'in son sayfasına ekle (Optik okuyucu en arka sayfadan bir önceki sayfada kalır)",
+                        "Cevap anahtarı ve çözüm özetlerini PDF'in son sayfasına ekle",
                         value=False,
                         key=f"pdf_cevap_{d_id}"
                     )
@@ -3218,7 +3277,6 @@ if not df.empty:
                         key=f"btn_pdf_indir_{d_id}"
                     )
 
-                    # Optik Okuyucu Fotoğrafı Yükleme & AI Kontrol Alanı
                     st.markdown("##### 📷 Kodlanmış Optik Okuyucu Fotoğrafını Yükle & AI ile Kontrol Et")
                     optik_gorsel = st.file_uploader(
                         "Kodladığın Optik Okuyucu Sayfasının Fotoğrafını Seç:",
@@ -3236,7 +3294,6 @@ if not df.empty:
                                 except Exception as e:
                                     st.error(f"Optik okuyucu kontrolünde hata oluştu: {e}")
 
-                    # Kayıtlı veya yeni okunan sonuç varsa göster
                     if f"optik_sonuc_{d_id}" in st.session_state:
                         o_res = st.session_state[f"optik_sonuc_{d_id}"]
                         k1, k2, k3, k4 = st.columns(4)
@@ -3271,7 +3328,6 @@ if not df.empty:
                             k3.metric("Boş", sonuc_satiri.get("bos_sayisi", 0))
                             k4.metric("Net", sonuc_satiri.get("net_sayisi", 0))
 
-                    # Deneme Soruları Önizleme
                     sorular = d.get("sorular_json") or []
                     with st.expander("📋 Deneme Sorularını Ekranda Görüntüle", expanded=False):
                         for s in sorular:
