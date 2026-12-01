@@ -2353,7 +2353,7 @@ if not df.empty:
             st.info("Henüz atanmış bir ödev bulunmuyor.")
 
 
-# --- MATKOÇ AI (ANİMASYONLU GİRİŞ + AI_LOGO.PNG + OPTİK + PDF + GÜNCELLE/SİL + 503 KORUMALI) ---
+# --- MATKOÇ AI (XELATEX ŞABLON + AI_LOGO.PNG + OPTİK + PDF + GÜNCELLE/SİL + 503 KORUMALI) ---
     with tab_ai:
         import uuid
         import json
@@ -2361,7 +2361,10 @@ if not df.empty:
         import re
         import os
         import time
+        import shutil
         import base64
+        import tempfile
+        import subprocess
         from PIL import Image
         from fpdf import FPDF
         from google import genai
@@ -2374,27 +2377,34 @@ if not df.empty:
             "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite-preview",
         ]
-        LOGO_DOSYASI = "ai_logo.png"
+        AI_LOGO_DOSYASI = "ai_logo.png"
+        KURUM_LOGO_DOSYASI = "logo.png"
         DERS_LISTESI = [
             "Matematik", "Geometri", "Türkçe", "Fizik",
             "Kimya", "Biyoloji", "Sosyal Bilimler"
         ]
 
-        def logo_base64_getir(dosya_yolu):
+        def dosya_yolu_bul(dosya_adi):
             aday_yollar = [
-                dosya_yolu,
-                os.path.join(os.path.dirname(os.path.abspath(__file__)), dosya_yolu)
+                dosya_adi,
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), dosya_adi)
             ]
             for yol in aday_yollar:
                 if yol and os.path.exists(yol):
-                    try:
-                        with open(yol, "rb") as f:
-                            return base64.b64encode(f.read()).decode("utf-8")
-                    except Exception:
-                        pass
+                    return yol
             return None
 
-        logo_b64 = logo_base64_getir(LOGO_DOSYASI)
+        def logo_base64_getir(dosya_adi):
+            yol = dosya_yolu_bul(dosya_adi)
+            if yol:
+                try:
+                    with open(yol, "rb") as f:
+                        return base64.b64encode(f.read()).decode("utf-8")
+                except Exception:
+                    pass
+            return None
+
+        logo_b64 = logo_base64_getir(AI_LOGO_DOSYASI)
         logo_img_html = (
             f'<img src="data:image/png;base64,{logo_b64}" alt="MatKoç AI Logo" '
             f'style="width:92px;height:92px;border-radius:50%;object-fit:cover;'
@@ -2473,7 +2483,7 @@ if not df.empty:
                     <div class="matkoc-hero-etiket">✦ MATKOÇ AI • @EMİRHOCA_MATEMATİK</div>
                     <div class="matkoc-hero-baslik">MatKoç AI — Akıllı Analiz, PDF Deneme & Optik Okuyucu</div>
                     <div class="matkoc-hero-aciklama">
-                        Soruları toplu yükle, eksik konuları analiz edelim, optik okuyuculu PDF denemeyi indir
+                        Soruları toplu yükle, eksik konuları analiz edelim, özel LaTeX şablonunda optik okuyuculu PDF denemeyi indir
                         ve kodladığın kağıdı yükleyip netini anında görelim.
                     </div>
                 </div>
@@ -2544,6 +2554,7 @@ if not df.empty:
             return json.loads(temiz)
 
         def matematik_metin_temizle(metin):
+            """Ekranda ve FPDF yedeğinde temiz Unicode matematik sembolleri gösterir."""
             if not metin:
                 return ""
             s = str(metin)
@@ -2551,29 +2562,263 @@ if not df.empty:
             s = re.sub(r"\\text\{([^}]*)\}", r"\1", s)
             s = re.sub(r"\\mathrm\{([^}]*)\}", r"\1", s)
             s = re.sub(r"\\mathbf\{([^}]*)\}", r"\1", s)
+            s = re.sub(r"\\frac\{([^}]*)\}\{([^}]*)\}", r"(\1)/(\2)", s)
+            s = re.sub(r"\\sqrt\[([^\]]*)\]\{([^}]*)\}", r"\1√(\2)", s)
             s = re.sub(r"\\sqrt\{([^}]*)\}", r"√(\1)", s)
             s = s.replace("\\times", " · ").replace("\\cdot", " · ").replace("\\pm", " ± ")
-            s = s.replace("\\le", " ≤ ").replace("\\ge", " ≥ ").replace("\\neq", " ≠ ")
-            s = s.replace("~", " ")
+            s = s.replace("\\leq", " ≤ ").replace("\\le", " ≤ ")
+            s = s.replace("\\geq", " ≥ ").replace("\\ge", " ≥ ")
+            s = s.replace("\\neq", " ≠ ").replace("\\in", " ∈ ").replace("\\mathbb{R}", "ℝ").replace("\\mathbb{Z}", "ℤ")
+            s = s.replace("\\emptyset", "∅").replace("\\dots", "...")
+            s = re.sub(r"(?<![<>!])<=(?!=)", " ≤ ", s)
+            s = re.sub(r"(?<![<>!])>=(?!=)", " ≥ ", s)
+            s = s.replace("!=", " ≠ ")
+            s = s.replace("~", " ").replace("\\\\", " ")
+            s = re.sub(r"\s{2,}", " ", s)
             s = re.sub(r"(\S{42})", r"\1 ", s)
             return s.strip()
 
+        def latex_iceri_duzenle(metin):
+            """LaTeX şablonu için matematik ifadelerini ve <= >= sembollerini temizler."""
+            if not metin:
+                return ""
+            s = str(metin).strip()
+            s = re.sub(r"(?<![<>!])<=(?!=)", r" \\le ", s)
+            s = re.sub(r"(?<![<>!])>=(?!=)", r" \\ge ", s)
+            s = s.replace("!=", r" \neq ")
+            s = s.replace("≤", r" \le ").replace("≥", r" \ge ").replace("≠", r" \neq ")
+            return s
+
+        def harf_aralikli_ders(ders_adi):
+            temiz = str(ders_adi or "MATEMATİK").upper().strip()
+            return " ".join(list(temiz))
+
+        def senin_sablonunla_latex_uret(deneme_kaydi, cevap_anahtari_ekle=True, logo_mevcut=True):
+            ders_adi = deneme_kaydi.get("ders", "MATEMATİK")
+            ders_aralikli = harf_aralikli_ders(ders_adi)
+            sorular = deneme_kaydi.get("sorular_json") or []
+
+            if logo_mevcut:
+                logo_node = r"\node at ([xshift=2.2cm, yshift=-1.75cm]current page.north west) {\includegraphics[width=2.5cm,height=2.5cm,keepaspectratio]{logo.png}};"
+            else:
+                logo_node = (
+                    r"\node[circle, fill=goldentone, minimum size=2.1cm, text=darkbg, font=\Huge\bfseries] "
+                    r"at ([xshift=2.2cm, yshift=-1.75cm]current page.north west) {EH};"
+                )
+
+            soru_bloklari = []
+            for s in sorular:
+                s_metin = latex_iceri_duzenle(s.get("soru_latex") or s.get("soru") or "")
+                sec = s.get("secenekler_latex") or s.get("secenekler") or {}
+
+                sik_listesi = []
+                for harf in ["A", "B", "C", "D", "E"]:
+                    if harf in sec:
+                        sik_listesi.append(f"{harf}) {latex_iceri_duzenle(sec[harf])}")
+
+                uzunluk_toplam = sum(len(x) for x in sik_listesi)
+                if uzunluk_toplam <= 68:
+                    sik_satiri = r" \quad ".join(sik_listesi)
+                elif uzunluk_toplam <= 115 and len(sik_listesi) >= 4:
+                    ust = r" \quad ".join(sik_listesi[:3])
+                    alt = r" \quad ".join(sik_listesi[3:])
+                    sik_satiri = f"{ust} \\\\\n{alt}"
+                else:
+                    sik_satiri = " \\\\\n".join(sik_listesi)
+
+                blok = (
+                    f"\\item \\begin{{minipage}}[t]{{\\linewidth}}\n"
+                    f"{s_metin}\n\n"
+                    f"\\vspace{{0.25cm}}\n"
+                    f"{sik_satiri}\n"
+                    f"\\end{{minipage}}"
+                )
+                soru_bloklari.append(blok)
+
+            optik_satirlari = []
+            for idx, s in enumerate(sorular, start=1):
+                s_no = s.get("soru_no", idx)
+                optik_satirlari.append(
+                    f"\\textbf{{Soru {s_no}}} & $\\bigcirc$ A & $\\bigcirc$ B & $\\bigcirc$ C & $\\bigcirc$ D & $\\bigcirc$ E & $[\\quad]$ Kodlandı \\quad $[\\quad]$ Boş \\\\ \\hline"
+                )
+
+            cevap_bolumu = ""
+            if cevap_anahtari_ekle:
+                cevap_satirlari = []
+                for s in sorular:
+                    s_no = s.get("soru_no", "")
+                    d_c = s.get("dogru_cevap", "")
+                    aciklama = latex_iceri_duzenle(s.get("aciklama_latex") or s.get("aciklama") or "")
+                    cevap_satirlari.append(
+                        f"\\item \\textbf{{Soru {s_no} $\\rightarrow$ {d_c}:}} {aciklama}"
+                    )
+                cevap_bolumu = (
+                    "\\newpage\n"
+                    "\\onecolumn\n"
+                    "\\section*{\\textcolor{darkbg}{CEVAP ANAHTARI VE ÇÖZÜM ÖZETLERİ}}\n"
+                    "\\begin{itemize}[leftmargin=*, itemsep=0.35cm]\n"
+                    + "\n".join(cevap_satirlari)
+                    + "\n\\end{itemize}\n"
+                )
+
+            tex_kodu = f"""\\documentclass[11pt, a4paper, twocolumn]{{article}}
+\\usepackage[utf8]{{inputenc}}
+\\usepackage[shorthands=off,turkish]{{babel}}
+\\usepackage[left=1.5cm, right=1.5cm, top=4cm, bottom=3.5cm, columnsep=1.5cm]{{geometry}}
+\\usepackage{{fontspec}}
+\\IfFontExistsTF{{Noto Serif}}{{\\babelfont{{rm}}{{Noto Serif}}}}{{\\IfFontExistsTF{{DejaVu Serif}}{{\\babelfont{{rm}}{{DejaVu Serif}}}}{{}}}}
+\\usepackage{{amsmath}}
+\\usepackage{{amssymb}}
+\\usepackage{{enumitem}}
+\\usepackage{{tikz}}
+\\usetikzlibrary{{calc, shadows, shapes.geometric}}
+\\usepackage{{eso-pic}}
+\\usepackage{{xcolor}}
+\\usepackage{{graphicx}}
+
+% --- RENK TANIMLAMALARI ---
+\\definecolor{{darkbg}}{{RGB}}{{20, 28, 40}}
+\\definecolor{{matharea}}{{RGB}}{{35, 45, 60}}
+\\definecolor{{goldentone}}{{RGB}}{{218, 165, 32}}
+
+\\AddToShipoutPictureBG{{
+    \\begin{{tikzpicture}}[remember picture, overlay]
+
+        % ==========================================
+        % 1. ÜST BAŞLIK ALANI (HEADER)
+        % ==========================================
+        \\fill[darkbg] (current page.north west) rectangle ([yshift=-3.5cm]current page.north east);
+        \\fill[matharea] ([xshift=10cm, yshift=0]current page.north west) -- (current page.north east) -- ([yshift=-3.5cm]current page.north east) -- ([xshift=6cm, yshift=-3.5cm]current page.north west) -- cycle;
+        \\draw[goldentone, line width=4pt] ([xshift=10cm, yshift=0]current page.north west) -- ([xshift=6cm, yshift=-3.5cm]current page.north west);
+
+        % Sol Taraf İçerikleri (Logo ve Başlık)
+        {logo_node}
+        \\node[anchor=west, align=left] at ([xshift=4.5cm, yshift=-1.4cm]current page.north west) {{
+            \\textcolor{{white}}{{\\Huge\\bfseries BRANŞ DENEMESİ}} \\\\[0.15cm]
+            \\textcolor{{goldentone}}{{\\Large\\bfseries {ders_aralikli}}}
+        }};
+
+        % Sağ Taraf Matematiksel Çizimler
+        \\begin{{scope}}[shift={{([xshift=-3.5cm, yshift=-1.8cm]current page.north east)}}, scale=0.8, text=white!40, draw=white!40]
+            \\node at (-2, 0.8) {{\\Large $\\int_0^\\infty f(x)dx$}};
+            \\node at (2.5, 1) {{\\large $x = \\frac{{-b \\pm \\sqrt{{b^2-4ac}}}}{{2a}}$}};
+            \\draw[->, thick] (-2, -1.5) -- (0, -1.5);
+            \\draw[->, thick] (-1, -2) -- (-1, 0);
+            \\draw[thick] (-1.8, -0.5) parabola bend (-1,-1.5) (-0.2, 0.5);
+            \\draw[thick] (1.5, -1.5) -- (4, -1.5) node[midway, below] {{\\footnotesize a}} -- (1.5, -0.2) node[midway, right] {{\\footnotesize c}} -- cycle;
+            \\node at (1.3, -0.8) {{\\footnotesize b}};
+        \\end{{scope}}
+
+        % ==========================================
+        % 2. ORTA AYRAÇ
+        % ==========================================
+        \\draw[goldentone, thick] ([yshift=-3.5cm]current page.north) -- ([yshift=1.5cm]current page.south);
+
+        % ==========================================
+        % 3. ALT DÜZ ALAN (FOOTER)
+        % ==========================================
+        \\fill[darkbg] (current page.south west) rectangle ([yshift=1.5cm]current page.south east);
+        \\draw[goldentone, line width=2pt] ([yshift=1.5cm]current page.south west) -- ([yshift=1.5cm]current page.south east);
+
+        % Sol Alt: Telefon Numarası
+        \\node[anchor=west, text=white, font=\\bfseries\\small]
+        at ([xshift=1.5cm, yshift=0.75cm]current page.south west) {{Tel: 0534 973 9537}};
+
+        % Sağ Alt: Instagram Adresi
+        \\node[anchor=east, text=white, font=\\bfseries\\small]
+        at ([xshift=-1.5cm, yshift=0.75cm]current page.south east) {{IG: @emirhoca\\_matematik}};
+
+        % Orta Alt: Sayfa Numarası Madalyonu
+        \\node[circle, fill=white, minimum size=1.5cm, draw=goldentone, line width=1.5pt, drop shadow={{opacity=0.4, shadow xshift=0pt, shadow yshift=-2pt}}]
+        at ([yshift=1.5cm]current page.south) {{\\textbf{{\\thepage}}}};
+
+    \\end{{tikzpicture}}
+}}
+
+\\pagestyle{{empty}}
+\\raggedbottom
+
+\\begin{{document}}
+
+\\begin{{enumerate}}[label=\\textbf{{\\arabic*.}}, leftmargin=*, itemsep=1.6cm]
+
+{chr(10).join(soru_bloklari)}
+
+\\end{{enumerate}}
+
+% ==========================================
+% OPTİK OKUYUCU KODLAMA SAYFASI
+% ==========================================
+\\newpage
+\\onecolumn
+\\section*{{\\textcolor{{darkbg}}{{OPTİK OKUYUCU KODLAMA FORMU (MatKoç AI)}}}}
+\\noindent\\small Kodlama Kuralları: Her soruda seçtiğiniz şıkkın dairesini koyu kalemle tamamen doldurun. Boş bırakılan sorularda hiçbir daireyi işaretlemeyin. Sayfanın düz ve net fotoğrafını yükleyin.
+
+\\vspace{{0.4cm}}
+\\renewcommand{{\\arraystretch}}{{1.65}}
+\\noindent\\begin{{tabular}}{{|c|c|c|c|c|c|l|}}
+\\hline
+\\textbf{{Soru}} & \\textbf{{A}} & \\textbf{{B}} & \\textbf{{C}} & \\textbf{{D}} & \\textbf{{E}} & \\textbf{{Durum}} \\\\ \\hline
+{chr(10).join(optik_satirlari)}
+\\end{{tabular}}
+
+{cevap_bolumu}
+
+\\end{{document}}
+"""
+            return tex_kodu
+
+        def xelatex_ile_derle_dene(tex_kodu, kurum_logo_yolu):
+            xelatex_bin = shutil.which("xelatex")
+            if not xelatex_bin:
+                return None
+
+            try:
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    if kurum_logo_yolu and os.path.exists(kurum_logo_yolu):
+                        shutil.copy2(kurum_logo_yolu, os.path.join(tmpdir, "logo.png"))
+
+                    tex_path = os.path.join(tmpdir, "deneme.tex")
+                    with open(tex_path, "w", encoding="utf-8") as f:
+                        f.write(tex_kodu)
+
+                    for _ in range(2):
+                        proc = subprocess.run(
+                            [xelatex_bin, "-interaction=nonstopmode", "-halt-on-error", "deneme.tex"],
+                            cwd=tmpdir,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            timeout=45
+                        )
+                        if proc.returncode != 0:
+                            return None
+
+                    pdf_path = os.path.join(tmpdir, "deneme.pdf")
+                    if os.path.exists(pdf_path):
+                        with open(pdf_path, "rb") as pf:
+                            return pf.read()
+            except Exception:
+                return None
+            return None
+
         def pdf_unicode_font_yukle(pdf):
             font_adaylari = [
+                "/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             ]
             bold_adaylari = [
+                "/usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
             ]
             regular_path = next((p for p in font_adaylari if os.path.exists(p)), None)
             bold_path = next((p for p in bold_adaylari if os.path.exists(p)), regular_path)
 
             if regular_path:
-                pdf.add_font("EmirSans", "", regular_path, uni=True)
-                pdf.add_font("EmirSans", "B", bold_path, uni=True)
-                return "EmirSans"
+                pdf.add_font("EmirSerif", "", regular_path, uni=True)
+                pdf.add_font("EmirSerif", "B", bold_path, uni=True)
+                return "EmirSerif"
             return "Helvetica"
 
         def pdf_metin_uyarla(metin, unicode_aktif):
@@ -2589,6 +2834,80 @@ if not df.empty:
             for k, v in donusum.items():
                 s = s.replace(k, v)
             return s.encode("latin-1", errors="replace").decode("latin-1")
+
+        def sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=True):
+            # Üst Başlık Alanı (darkbg: 20,28,40 | matharea: 35,45,60 | goldentone: 218,165,32)
+            pdf.set_fill_color(20, 28, 40)
+            pdf.rect(0, 0, 210, 35, style="F")
+
+            pdf.set_fill_color(35, 45, 60)
+            pdf.polygon([(100, 0), (210, 0), (210, 35), (60, 35)], style="F")
+
+            pdf.set_draw_color(218, 165, 32)
+            pdf.set_line_width(1.3)
+            pdf.line(100, 0, 60, 35)
+
+            if kurum_logo_yolu and os.path.exists(kurum_logo_yolu):
+                try:
+                    pdf.image(kurum_logo_yolu, x=11, y=5, w=25, h=25)
+                except Exception:
+                    pass
+            else:
+                pdf.set_fill_color(218, 165, 32)
+                pdf.ellipse(12, 6, 22, 22, style="F")
+                pdf.set_xy(12, 13)
+                pdf.set_text_color(20, 28, 40)
+                pdf.set_font(font_adi, "B", 12)
+                pdf.cell(22, 8, "EH", align="C")
+
+            pdf.set_xy(42, 8)
+            pdf.set_text_color(255, 255, 255)
+            pdf.set_font(font_adi, "B", 17)
+            pdf.cell(105, 8, "BRANŞ DENEMESİ")
+
+            pdf.set_xy(42, 18.5)
+            pdf.set_text_color(218, 165, 32)
+            pdf.set_font(font_adi, "B", 11)
+            pdf.cell(105, 6, ders_aralikli)
+
+            # Sağ taraf matematik sembolleri
+            pdf.set_text_color(180, 190, 205)
+            pdf.set_font(font_adi, "", 8.5)
+            pdf.set_xy(145, 7)
+            pdf.cell(58, 5, "∫ f(x)dx   x = (-b ± √Δ)/2a", align="R")
+            pdf.set_xy(145, 16)
+            pdf.cell(58, 5, "a² + b² = c²   |x - a| ≤ r", align="R")
+
+            # Orta Altın Ayraç (iki sütun sayfalarında)
+            if orta_cizgi:
+                pdf.set_draw_color(218, 165, 32)
+                pdf.set_line_width(0.45)
+                pdf.line(105, 35, 105, 282)
+
+            # Alt Düz Alan (Footer)
+            pdf.set_fill_color(20, 28, 40)
+            pdf.rect(0, 282, 210, 15, style="F")
+            pdf.set_draw_color(218, 165, 32)
+            pdf.set_line_width(0.75)
+            pdf.line(0, 282, 210, 282)
+
+            pdf.set_xy(15, 286)
+            pdf.set_text_color(255, 255, 255)
+            pdf.set_font(font_adi, "B", 8.5)
+            pdf.cell(75, 6, "Tel: 0534 973 9537", align="L")
+
+            pdf.set_xy(120, 286)
+            pdf.cell(75, 6, "IG: @emirhoca_matematik", align="R")
+
+            # Orta Alt: Sayfa Numarası Madalyonu
+            pdf.set_fill_color(255, 255, 255)
+            pdf.set_draw_color(218, 165, 32)
+            pdf.set_line_width(0.6)
+            pdf.ellipse(98.5, 275.5, 13, 13, style="DF")
+            pdf.set_xy(98.5, 279)
+            pdf.set_text_color(20, 28, 40)
+            pdf.set_font(font_adi, "B", 9.5)
+            pdf.cell(13, 6, str(pdf.page_no()), align="C")
 
         def pdf_ussu_ve_metin_yaz(pdf, metin, font_adi, boyut, x_sol, genislik, satir_yukseklik, unicode_aktif):
             s = pdf_metin_uyarla(metin, unicode_aktif)
@@ -2636,127 +2955,87 @@ if not df.empty:
 
             pdf.set_xy(x_sol, max(pdf.get_y() + satir_yukseklik, satir_baslangic_y + satir_yukseklik))
 
-        def deneme_pdf_olustur(deneme_kaydi, cevap_anahtari_ekle=True):
+        def deneme_pdf_ve_tex_olustur(deneme_kaydi, cevap_anahtari_ekle=True):
+            kurum_logo_yolu = dosya_yolu_bul(KURUM_LOGO_DOSYASI)
+            tex_kodu = senin_sablonunla_latex_uret(
+                deneme_kaydi,
+                cevap_anahtari_ekle=cevap_anahtari_ekle,
+                logo_mevcut=bool(kurum_logo_yolu)
+            )
+
+            # 1) Sunucuda XeLaTeX varsa doğrudan senin şablonunu derle
+            derlenmis_pdf = xelatex_ile_derle_dene(tex_kodu, kurum_logo_yolu)
+            if derlenmis_pdf:
+                return derlenmis_pdf, tex_kodu, True
+
+            # 2) Sunucuda XeLaTeX yoksa şablonunu birebir yansıtan iki sütunlu FPDF motoru
             pdf = FPDF(orientation="P", unit="mm", format="A4")
-            pdf.set_margins(10, 10, 10)
-            pdf.set_auto_page_break(auto=True, margin=14)
-            pdf.add_page()
+            pdf.set_margins(15, 40, 15)
+            pdf.set_auto_page_break(auto=False)
 
             font_adi = pdf_unicode_font_yukle(pdf)
-            unicode_aktif = (font_adi == "EmirSans")
-
+            unicode_aktif = (font_adi == "EmirSerif")
             ders_adi = deneme_kaydi.get("ders", "MATEMATİK")
-            ogr_ad = secili_ogrenci.get("ad_soyad", f"Öğrenci #{secili_id}") if isinstance(secili_ogrenci, dict) else f"Öğrenci #{secili_id}"
+            ders_aralikli = harf_aralikli_ders(ders_adi)
 
-            # 1. PARÇA: Üst Şablon Başlığı
-            pdf.set_fill_color(11, 25, 44)
-            pdf.rect(10, 10, 190, 24, style="F")
-            pdf.set_fill_color(212, 175, 55)
-            pdf.rect(10, 34, 190, 1.5, style="F")
+            pdf.add_page()
+            sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=True)
 
-            pdf.set_xy(14, 12.5)
-            pdf.set_text_color(250, 204, 21)
-            pdf.set_font(font_adi, "B", 13)
-            pdf.cell(120, 6.5, pdf_metin_uyarla("BRANŞ DENEMESİ", unicode_aktif))
+            sutun_x = [15.0, 112.5]
+            sutun_w = 82.5
+            aktif_sutun = 0
+            pdf.set_xy(sutun_x[aktif_sutun], 41.0)
 
-            pdf.set_xy(130, 13)
-            pdf.set_text_color(255, 255, 255)
-            pdf.set_font(font_adi, "B", 9.5)
-            pdf.cell(66, 5, pdf_metin_uyarla("MatKoç AI • @emirhoca_matematik", unicode_aktif), align="R")
-
-            pdf.set_xy(14, 20)
-            pdf.set_text_color(255, 255, 255)
-            pdf.set_font(font_adi, "B", 10.5)
-            pdf.cell(120, 6, pdf_metin_uyarla(ders_adi.upper(), unicode_aktif))
-
-            pdf.set_xy(130, 20.5)
-            pdf.set_text_color(203, 213, 225)
-            pdf.set_font(font_adi, "", 8.5)
-            pdf.cell(66, 5, pdf_metin_uyarla("Tel: 05XX XXX XX XX", unicode_aktif), align="R")
-
-            # Bilgi Şeridi
-            pdf.set_xy(10, 38)
-            pdf.set_fill_color(248, 250, 252)
-            pdf.set_draw_color(203, 213, 225)
-            pdf.rect(10, 38, 190, 13, style="DF")
-
-            pdf.set_xy(13, 39.5)
-            pdf.set_text_color(15, 23, 42)
-            pdf.set_font(font_adi, "B", 9)
-            pdf.cell(184, 5, pdf_metin_uyarla(f"{deneme_kaydi.get('baslik', 'Kişiye Özel Branş Denemesi')}  |  Öğrenci: {ogr_ad}", unicode_aktif))
-
-            pdf.set_xy(13, 44.8)
-            pdf.set_text_color(71, 85, 105)
-            pdf.set_font(font_adi, "", 8.5)
-            pdf.cell(184, 5, pdf_metin_uyarla(f"Odak Konular: {deneme_kaydi.get('tespit_edilen_konular', '')}", unicode_aktif))
-
-            pdf.set_y(55)
-
-            # 2. PARÇA: Sorular ve İki Sütunlu Şık Düzeni
             sorular = deneme_kaydi.get("sorular_json") or []
             for s in sorular:
                 s_no = s.get("soru_no", "")
-                s_konu = s.get("konu", "")
                 s_metin = s.get("soru", "")
+                secenekler = s.get("secenekler") or {}
 
-                if pdf.get_y() > 235:
-                    pdf.add_page()
-                    pdf.set_y(14)
+                tahmini_yukseklik = 36 + (len(str(s_metin)) // 38) * 5
+                if pdf.get_y() + tahmini_yukseklik > 270:
+                    if aktif_sutun == 0:
+                        aktif_sutun = 1
+                        pdf.set_xy(sutun_x[1], 41.0)
+                    else:
+                        pdf.add_page()
+                        sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=True)
+                        aktif_sutun = 0
+                        pdf.set_xy(sutun_x[0], 41.0)
 
-                pdf.set_text_color(11, 25, 44)
+                x_aktif = sutun_x[aktif_sutun]
+                pdf.set_xy(x_aktif, pdf.get_y())
+                pdf.set_text_color(20, 28, 40)
                 pdf.set_font(font_adi, "B", 10)
-                baslik_satiri = f"Soru {s_no}" + (f" • {s_konu}" if s_konu else "")
-                pdf.set_x(10)
-                pdf.cell(190, 5.5, pdf_metin_uyarla(baslik_satiri, unicode_aktif), ln=1)
+                pdf.cell(sutun_w, 5.2, pdf_metin_uyarla(f"{s_no}.", unicode_aktif), ln=1)
 
-                pdf.set_text_color(30, 41, 59)
-                pdf_ussu_ve_metin_yaz(pdf, s_metin, font_adi, 9.8, 10, 190, 5.2, unicode_aktif)
+                pdf.set_text_color(15, 23, 42)
+                pdf_ussu_ve_metin_yaz(pdf, s_metin, font_adi, 9.6, x_aktif, sutun_w, 5.0, unicode_aktif)
                 pdf.ln(1.5)
 
-                secenekler = s.get("secenekler") or {}
-                cift_satirlar = [("A", "B"), ("C", "D")]
-                for sol_harf, sag_harf in cift_satirlar:
-                    if sol_harf in secenekler or sag_harf in secenekler:
-                        y_satir = pdf.get_y()
-                        if sol_harf in secenekler:
-                            pdf_ussu_ve_metin_yaz(
-                                pdf, f"{sol_harf}) {secenekler[sol_harf]}",
-                                font_adi, 9.5, 14, 88, 5.0, unicode_aktif
-                            )
-                        y_sol_son = pdf.get_y()
-                        pdf.set_y(y_satir)
-                        if sag_harf in secenekler:
-                            pdf_ussu_ve_metin_yaz(
-                                pdf, f"{sag_harf}) {secenekler[sag_harf]}",
-                                font_adi, 9.5, 106, 92, 5.0, unicode_aktif
-                            )
-                        pdf.set_y(max(y_sol_son, pdf.get_y()) + 0.5)
+                sik_listesi = [f"{h}) {secenekler[h]}" for h in ["A", "B", "C", "D", "E"] if h in secenekler]
+                if sum(len(x) for x in sik_listesi) <= 46:
+                    pdf_ussu_ve_metin_yaz(pdf, "   ".join(sik_listesi), font_adi, 9.2, x_aktif, sutun_w, 4.8, unicode_aktif)
+                else:
+                    for sik_txt in sik_listesi:
+                        pdf_ussu_ve_metin_yaz(pdf, sik_txt, font_adi, 9.2, x_aktif, sutun_w, 4.8, unicode_aktif)
 
-                if "E" in secenekler:
-                    pdf_ussu_ve_metin_yaz(
-                        pdf, f"E) {secenekler['E']}",
-                        font_adi, 9.5, 14, 184, 5.0, unicode_aktif
-                    )
+                pdf.ln(6.5)
 
-                pdf.ln(2.5)
-                pdf.set_draw_color(226, 232, 240)
-                pdf.line(10, pdf.get_y(), 200, pdf.get_y())
-                pdf.ln(3)
-
-            # EN ARKA SAYFA: Optik Okuyucu Kodlama Sayfası
+            # Optik Okuyucu Kodlama Sayfası
             pdf.add_page()
-            pdf.set_fill_color(11, 25, 44)
-            pdf.rect(10, 10, 190, 18, style="F")
-            pdf.set_xy(14, 13.5)
-            pdf.set_text_color(250, 204, 21)
-            pdf.set_font(font_adi, "B", 11.5)
-            pdf.cell(182, 6, pdf_metin_uyarla("OPTİK OKUYUCU KODLAMA FORMU (MatKoç AI)", unicode_aktif))
+            sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
 
-            pdf.set_xy(10, 31)
-            pdf.set_text_color(30, 41, 59)
-            pdf.set_font(font_adi, "", 9)
+            pdf.set_xy(15, 42)
+            pdf.set_text_color(20, 28, 40)
+            pdf.set_font(font_adi, "B", 12)
+            pdf.cell(180, 7, pdf_metin_uyarla("OPTİK OKUYUCU KODLAMA FORMU (MatKoç AI)", unicode_aktif), ln=1)
+
+            pdf.set_x(15)
+            pdf.set_text_color(51, 65, 85)
+            pdf.set_font(font_adi, "", 8.8)
             pdf.multi_cell(
-                190, 4.8,
+                180, 4.6,
                 pdf_metin_uyarla(
                     "Kodlama Kuralları: Her soruda seçtiğiniz şıkkın dairesini koyu kalemle tamamen doldurun. "
                     "Boş bırakılan sorularda hiçbir daireyi işaretlemeyin. Sayfanın düz ve net fotoğrafını yükleyin.",
@@ -2765,63 +3044,69 @@ if not df.empty:
             )
             pdf.ln(3)
 
-            pdf.set_x(10)
-            pdf.set_font(font_adi, "B", 9.5)
+            pdf.set_x(15)
+            pdf.set_font(font_adi, "B", 9.2)
             pdf.set_fill_color(226, 232, 240)
-            pdf.cell(28, 8, pdf_metin_uyarla("Soru", unicode_aktif), border=1, align="C", fill=True)
+            pdf.cell(26, 8, pdf_metin_uyarla("Soru", unicode_aktif), border=1, align="C", fill=True)
             for sik in ["A", "B", "C", "D", "E"]:
-                pdf.cell(22, 8, sik, border=1, align="C", fill=True)
-            pdf.cell(52, 8, pdf_metin_uyarla("Durum", unicode_aktif), border=1, align="C", fill=True)
+                pdf.cell(21, 8, sik, border=1, align="C", fill=True)
+            pdf.cell(49, 8, pdf_metin_uyarla("Durum", unicode_aktif), border=1, align="C", fill=True)
             pdf.ln(8)
 
             for idx, s in enumerate(sorular, start=1):
                 s_no = s.get("soru_no", idx)
-                if pdf.get_y() > 268:
+                if pdf.get_y() > 264:
                     pdf.add_page()
-                    pdf.set_y(14)
-                pdf.set_x(10)
-                pdf.set_font(font_adi, "B", 9.5)
-                pdf.cell(28, 8.5, pdf_metin_uyarla(f"Soru {s_no}", unicode_aktif), border=1, align="C")
+                    sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
+                    pdf.set_y(42)
+
+                pdf.set_x(15)
+                pdf.set_font(font_adi, "B", 9.2)
+                pdf.cell(26, 8.2, pdf_metin_uyarla(f"Soru {s_no}", unicode_aktif), border=1, align="C")
 
                 for sik in ["A", "B", "C", "D", "E"]:
                     x_kutu = pdf.get_x()
                     y_kutu = pdf.get_y()
-                    pdf.cell(22, 8.5, "", border=1, align="C")
-                    pdf.set_draw_color(15, 23, 42)
-                    pdf.ellipse(x_kutu + 4.0, y_kutu + 2.0, 4.5, 4.5)
-                    pdf.set_xy(x_kutu + 9.5, y_kutu + 1.5)
+                    pdf.cell(21, 8.2, "", border=1, align="C")
+                    pdf.set_draw_color(20, 28, 40)
+                    pdf.ellipse(x_kutu + 3.8, y_kutu + 1.9, 4.4, 4.4)
+                    pdf.set_xy(x_kutu + 9.2, y_kutu + 1.4)
                     pdf.set_font(font_adi, "", 8.5)
-                    pdf.cell(10, 5.5, sik)
-                    pdf.set_xy(x_kutu + 22, y_kutu)
+                    pdf.cell(9, 5.4, sik)
+                    pdf.set_xy(x_kutu + 21, y_kutu)
 
-                pdf.set_font(font_adi, "", 8.5)
-                pdf.cell(52, 8.5, pdf_metin_uyarla("  [  ] Kodlandı   [  ] Boş", unicode_aktif), border=1, align="L")
-                pdf.ln(8.5)
+                pdf.set_font(font_adi, "", 8.3)
+                pdf.cell(49, 8.2, pdf_metin_uyarla("  [  ] Kodlandı   [  ] Boş", unicode_aktif), border=1, align="L")
+                pdf.ln(8.2)
 
             if cevap_anahtari_ekle:
                 pdf.add_page()
-                pdf.set_x(10)
+                sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
+                pdf.set_xy(15, 42)
                 pdf.set_font(font_adi, "B", 12)
-                pdf.set_text_color(11, 25, 44)
-                pdf.cell(190, 8, pdf_metin_uyarla("CEVAP ANAHTARI VE ÇÖZÜM ÖZETLERİ", unicode_aktif), ln=1)
+                pdf.set_text_color(20, 28, 40)
+                pdf.cell(180, 8, pdf_metin_uyarla("CEVAP ANAHTARI VE ÇÖZÜM ÖZETLERİ", unicode_aktif), ln=1)
                 pdf.ln(2)
 
                 for s in sorular:
+                    if pdf.get_y() > 260:
+                        pdf.add_page()
+                        sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
+                        pdf.set_y(42)
                     s_no = s.get("soru_no", "")
                     d_cevap = s.get("dogru_cevap", "")
                     aciklama = s.get("aciklama", "")
-                    pdf.set_x(10)
+                    pdf.set_x(15)
                     pdf.set_font(font_adi, "B", 9.5)
-                    pdf.set_text_color(15, 23, 42)
-                    pdf.cell(190, 5.5, pdf_metin_uyarla(f"Soru {s_no} -> Doğru Cevap: {d_cevap}", unicode_aktif), ln=1)
+                    pdf.set_text_color(20, 28, 40)
+                    pdf.cell(180, 5.5, pdf_metin_uyarla(f"Soru {s_no} -> Doğru Cevap: {d_cevap}", unicode_aktif), ln=1)
                     if aciklama:
-                        pdf_ussu_ve_metin_yaz(pdf, f"Çözüm: {aciklama}", font_adi, 9, 14, 186, 4.8, unicode_aktif)
+                        pdf_ussu_ve_metin_yaz(pdf, f"Çözüm: {aciklama}", font_adi, 9, 18, 177, 4.8, unicode_aktif)
                     pdf.ln(2)
 
             cikti = pdf.output()
-            if isinstance(cikti, (bytes, bytearray)):
-                return bytes(cikti)
-            return cikti.encode("latin-1", errors="replace")
+            pdf_bayt = bytes(cikti) if isinstance(cikti, (bytes, bytearray)) else cikti.encode("latin-1", errors="replace")
+            return pdf_bayt, tex_kodu, False
 
         def optik_okuyucu_ai_kontrol(deneme_kaydi, optik_dosya):
             sorular = deneme_kaydi.get("sorular_json") or []
@@ -3062,7 +3347,7 @@ if not df.empty:
             Kurallar:
             - Tam olarak {soru_sayisi} adet özgün, ÖSYM formatında 5 şıklı (A, B, C, D, E) çoktan seçmeli soru yaz.
             - Sorular doğrudan tespit edilen eksik konulara ve öğrencinin hata yaptığı noktalara odaklansın.
-            - Üslü ifadelerde 10^2 veya 10^-3 şeklinde yazabilirsin; PDF motoru bunları gerçek üst simgeye çevirecektir.
+            - Matematiksel ifadeleri geçerli LaTeX sözdizimiyle ($...$ içinde, örneğin $\\frac{{3}}{{4}}$, $\\sqrt{{12}}$, $x \\le 5$, $2^{{-3}}$) yaz; asla düz <= veya >= kullanma.
             - Her soru için tek bir doğru cevap şıkkı ("A", "B", "C", "D" veya "E") ve kısa çözüm açıklaması yaz.
             - Yanıtını SADECE aşağıdaki şemaya uygun geçerli bir JSON objesi olarak ver:
             {{
@@ -3071,7 +3356,7 @@ if not df.empty:
                     {{
                         "soru_no": 1,
                         "konu": "İlgili alt konu",
-                        "soru": "Soru metni...",
+                        "soru": "Soru metni ($...$ LaTeX ile)...",
                         "secenekler": {{
                             "A": "A şıkkı",
                             "B": "B şıkkı",
@@ -3099,11 +3384,18 @@ if not df.empty:
                 raise ValueError("Yapay zeka soru listesi üretemedi, lütfen tekrar deneyin.")
 
             for s in sorular_listesi:
-                s["soru"] = matematik_metin_temizle(s.get("soru", ""))
-                s["aciklama"] = matematik_metin_temizle(s.get("aciklama", ""))
+                ham_soru = latex_iceri_duzenle(s.get("soru", ""))
+                ham_aciklama = latex_iceri_duzenle(s.get("aciklama", ""))
+                s["soru_latex"] = ham_soru
+                s["aciklama_latex"] = ham_aciklama
+                s["soru"] = matematik_metin_temizle(ham_soru)
+                s["aciklama"] = matematik_metin_temizle(ham_aciklama)
                 if isinstance(s.get("secenekler"), dict):
+                    s["secenekler_latex"] = {}
                     for k_sik, v_sik in s["secenekler"].items():
-                        s["secenekler"][k_sik] = matematik_metin_temizle(v_sik)
+                        ham_sik = latex_iceri_duzenle(v_sik)
+                        s["secenekler_latex"][k_sik] = ham_sik
+                        s["secenekler"][k_sik] = matematik_metin_temizle(ham_sik)
 
             deneme_baslik = veri.get("baslik") or f"{ders_adi} MatKoç AI Branş Denemesi ({len(sorular_listesi)} Soru)"
 
@@ -3260,7 +3552,7 @@ if not df.empty:
                                 key=f"ai_zorluk_{secili_id}_{sec_ai_ders}"
                             )
 
-                        st.caption("ℹ️ Onayladığında optik okuyuculu PDF deneme oluşturulur ve kaynak fotoğraflar Storage'dan otomatik silinir.")
+                        st.caption("ℹ️ Onayladığında senin LaTeX şablonunla optik okuyuculu PDF deneme oluşturulur ve kaynak fotoğraflar Storage'dan silinir.")
 
                         if st.button(
                             f"🚀 Onayla ve {istenen_soru_sayisi} Soruluk {sec_ai_ders} Denemesi Oluştur",
@@ -3421,18 +3713,32 @@ if not df.empty:
                         key=f"pdf_cevap_{d_id}"
                     )
 
-                    pdf_baytlari = deneme_pdf_olustur(d, cevap_anahtari_ekle=cevap_dahil)
-                    temiz_dosya_adi = re.sub(r"[^A-Za-z0-9_-]+", "_", str(d.get("baslik", "matkoc_ai_deneme"))).strip("_") + ".pdf"
+                    pdf_baytlari, tex_kaynak, xelatex_aktif = deneme_pdf_ve_tex_olustur(d, cevap_anahtari_ekle=cevap_dahil)
+                    temiz_dosya_adi = re.sub(r"[^A-Za-z0-9_-]+", "_", str(d.get("baslik", "matkoc_ai_deneme"))).strip("_")
 
-                    st.download_button(
-                        label="⬇️ Denemeyi ve Optik Okuyucuyu PDF Olarak İndir",
-                        data=pdf_baytlari,
-                        file_name=temiz_dosya_adi,
-                        mime="application/pdf",
-                        type="primary",
-                        use_container_width=True,
-                        key=f"btn_pdf_indir_{d_id}"
-                    )
+                    if xelatex_aktif:
+                        st.caption("✨ Bu PDF doğrudan senin **XeLaTeX** sayfa şablonunla derlendi.")
+
+                    dl_c1, dl_c2 = st.columns([3, 1])
+                    with dl_c1:
+                        st.download_button(
+                            label="⬇️ Denemeyi ve Optik Okuyucuyu PDF Olarak İndir",
+                            data=pdf_baytlari,
+                            file_name=f"{temiz_dosya_adi}.pdf",
+                            mime="application/pdf",
+                            type="primary",
+                            use_container_width=True,
+                            key=f"btn_pdf_indir_{d_id}"
+                        )
+                    with dl_c2:
+                        st.download_button(
+                            label="📄 .TEX İndir",
+                            data=tex_kaynak.encode("utf-8"),
+                            file_name=f"{temiz_dosya_adi}.tex",
+                            mime="application/x-tex",
+                            use_container_width=True,
+                            key=f"btn_tex_indir_{d_id}"
+                        )
 
                     st.markdown("##### 📷 Kodlanmış Optik Okuyucu Fotoğrafını Yükle & MatKoç AI ile Kontrol Et")
                     optik_gorsel = st.file_uploader(
@@ -3490,11 +3796,11 @@ if not df.empty:
                         for s in sorular:
                             s_no = s.get("soru_no")
                             st.markdown(f"**Soru {s_no}** *({s.get('konu', '')})*")
-                            st.write(matematik_metin_temizle(s.get("soru", "")))
-                            secenekler_dict = s.get("secenekler") or {}
+                            st.markdown(s.get("soru_latex") or matematik_metin_temizle(s.get("soru", "")))
+                            secenekler_dict = s.get("secenekler_latex") or s.get("secenekler") or {}
                             for harf in ["A", "B", "C", "D", "E"]:
                                 if harf in secenekler_dict:
-                                    st.markdown(f"**{harf})** {matematik_metin_temizle(secenekler_dict[harf])}")
+                                    st.markdown(f"**{harf})** {secenekler_dict[harf]}")
                             st.markdown("---")    
 # --- DENEME ANALİZİ VE NET TAKİBİ ---
     with tab5:
