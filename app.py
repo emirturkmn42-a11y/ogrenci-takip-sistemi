@@ -1426,6 +1426,7 @@ if not df.empty:
                 st.info("Henüz eklenmiş bir kaynak bulunmuyor.")
     # --- 3. ÇALIŞMA PROGRAMI ---
     with tab3:
+        import re
         import streamlit.components.v1 as components
 
         st.markdown("""
@@ -1463,22 +1464,35 @@ if not df.empty:
         ]
         hafiza_keys = [g[0] for g in gun_tanimi] + ["not"]
 
+        def satir_tik_temizle(satir):
+            if not satir:
+                return ""
+            return re.sub(r"^\s*\[[xX\s]?\]\s*", "", str(satir)).strip()
+
+        def metin_tiklerini_temizle(metin):
+            if not metin:
+                return ""
+            temiz_satirlar = []
+            for ham in str(metin).split("\n"):
+                if not ham.strip():
+                    continue
+                temiz = satir_tik_temizle(ham)
+                if temiz:
+                    temiz_satirlar.append(temiz)
+            return "\n".join(temiz_satirlar)
+
         def blok_satirlarini_ayir(metin):
             if not metin:
                 return []
             satirlar = []
             for ham in str(metin).split("\n"):
-                temiz = ham.strip()
-                if not temiz:
-                    continue
-                if temiz.startswith("[X] ") or temiz.startswith("[ ] "):
-                    temiz = temiz[4:].strip()
+                temiz = satir_tik_temizle(ham)
                 if temiz:
                     satirlar.append(temiz)
             return satirlar
 
         def wp_formatla(metin):
-            return str(metin).replace("[X] ", "✅ ").replace("[ ] ", "⬜ ") if metin else ""
+            return str(metin).replace("[X] ", "✅ ").replace("[x] ", "✅ ").replace("[ ] ", "⬜ ") if metin else ""
 
         def html_formatla(metin):
             satir_listesi = blok_satirlarini_ayir(metin)
@@ -1498,13 +1512,10 @@ if not df.empty:
                 if satir.strip() == "":
                     continue
 
-                temiz_satir = satir
-                if satir.startswith("[X] "):
-                    temiz_satir = satir[4:]
-                elif satir.startswith("[ ] "):
-                    temiz_satir = satir[4:]
+                is_checked = bool(re.match(r"^\s*\[[xX]\]\s*", satir))
+                temiz_satir = satir_tik_temizle(satir)
 
-                if satir.startswith("[X] "):
+                if is_checked:
                     html_liste += f'<li class="task done"><span class="check-box checked">✔</span><span class="task-text">{temiz_satir}</span></li>'
                 else:
                     html_liste += f'<li class="task"><span class="check-box empty"></span><span class="task-text">{temiz_satir}</span></li>'
@@ -1767,14 +1778,14 @@ if not df.empty:
                     for k in hafiza_keys:
                         w_key = f"ta_{k}_{ogr_id}_v{ver_no}"
                         if w_key in st.session_state:
-                            st.session_state[f"depo_{k}_{ogr_id}"] = st.session_state[w_key]
+                            st.session_state[f"depo_{k}_{ogr_id}"] = metin_tiklerini_temizle(st.session_state[w_key])
 
                 def gecen_haftayi_kopyala_cb(ogr_id):
                     res_last = supabase.table("calisma_programi").select("*").eq("ogrenci_id", ogr_id).order("id", desc=True).limit(1).execute()
                     if res_last.data:
                         last = res_last.data[0]
                         for g_key, _, _, _ in gun_tanimi:
-                            st.session_state[f"depo_{g_key}_{ogr_id}"] = last.get(g_key, "") or ""
+                            st.session_state[f"depo_{g_key}_{ogr_id}"] = metin_tiklerini_temizle(last.get(g_key, "") or "")
                         st.session_state[f"depo_not_{ogr_id}"] = last.get("haftalik_not", "") or ""
                         st.session_state[f"blok_uyari_{ogr_id}"] = ""
                         st.session_state[f"manuel_durum_{ogr_id}"] = "Geçen haftanın programı yüklendi."
@@ -1803,7 +1814,7 @@ if not df.empty:
                     detay_kismi = f": {b_detay}" if b_detay else ""
                     yeni_blok = f"{b_saat} - {e_saat} | {b_tur}{detay_kismi}"
                     hedef_depo_key = f"depo_{sec_gun}_{ogr_id}"
-                    mevcut_metin = st.session_state.get(hedef_depo_key, "") or ""
+                    mevcut_metin = metin_tiklerini_temizle(st.session_state.get(hedef_depo_key, "") or "")
                     st.session_state[hedef_depo_key] = f"{mevcut_metin}\n{yeni_blok}".strip() if mevcut_metin.strip() else yeni_blok
                     st.session_state[f"blok_detay_{ogr_id}"] = ""
                     st.session_state[v_key] = cur_ver + 1
@@ -1935,13 +1946,13 @@ if not df.empty:
                         program_kaydet(
                             secili_id,
                             secili_hafta,
-                            gun_degerleri["pazartesi"],
-                            gun_degerleri["sali"],
-                            gun_degerleri["carsamba"],
-                            gun_degerleri["persembe"],
-                            gun_degerleri["cuma"],
-                            gun_degerleri["cumartesi"],
-                            gun_degerleri["pazar"],
+                            metin_tiklerini_temizle(gun_degerleri["pazartesi"]),
+                            metin_tiklerini_temizle(gun_degerleri["sali"]),
+                            metin_tiklerini_temizle(gun_degerleri["carsamba"]),
+                            metin_tiklerini_temizle(gun_degerleri["persembe"]),
+                            metin_tiklerini_temizle(gun_degerleri["cuma"]),
+                            metin_tiklerini_temizle(gun_degerleri["cumartesi"]),
+                            metin_tiklerini_temizle(gun_degerleri["pazar"]),
                             haftalik_not
                         )
                         for k in hafiza_keys:
@@ -2013,14 +2024,8 @@ if not df.empty:
                                         if satir.strip() == "":
                                             continue
 
-                                        is_checked = False
-                                        gorev_metni = satir
-                                        if satir.startswith("[X] "):
-                                            is_checked = True
-                                            gorev_metni = satir[4:]
-                                        elif satir.startswith("[ ] "):
-                                            is_checked = False
-                                            gorev_metni = satir[4:]
+                                        is_checked = bool(re.match(r"^\s*\[[xX]\]\s*", satir))
+                                        gorev_metni = satir_tik_temizle(satir)
 
                                         check = st.checkbox(gorev_metni, value=is_checked, key=f"chk_{row['id']}_{g_key}_{i}")
                                         yeni_satirlar.append(f"[X] {gorev_metni}" if check else f"[ ] {gorev_metni}")
@@ -2058,17 +2063,14 @@ if not df.empty:
 
                                 col_p1, col_p2 = st.columns(2)
                                 with col_p1:
-                                    def temiz_getir(metin):
-                                        return str(metin).replace("[X] ", "").replace("[ ] ", "") if metin else ""
-
-                                    d_pazartesi = st.text_area("Pazartesi", value=temiz_getir(row.get('pazartesi')))
-                                    d_carsamba = st.text_area("Çarşamba", value=temiz_getir(row.get('carsamba')))
-                                    d_cuma = st.text_area("Cuma", value=temiz_getir(row.get('cuma')))
-                                    d_pazar = st.text_area("Pazar", value=temiz_getir(row.get('pazar')))
+                                    d_pazartesi = st.text_area("Pazartesi", value=metin_tiklerini_temizle(row.get('pazartesi')))
+                                    d_carsamba = st.text_area("Çarşamba", value=metin_tiklerini_temizle(row.get('carsamba')))
+                                    d_cuma = st.text_area("Cuma", value=metin_tiklerini_temizle(row.get('cuma')))
+                                    d_pazar = st.text_area("Pazar", value=metin_tiklerini_temizle(row.get('pazar')))
                                 with col_p2:
-                                    d_sali = st.text_area("Salı", value=temiz_getir(row.get('sali')))
-                                    d_persembe = st.text_area("Perşembe", value=temiz_getir(row.get('persembe')))
-                                    d_cumartesi = st.text_area("Cumartesi", value=temiz_getir(row.get('cumartesi')))
+                                    d_sali = st.text_area("Salı", value=metin_tiklerini_temizle(row.get('sali')))
+                                    d_persembe = st.text_area("Perşembe", value=metin_tiklerini_temizle(row.get('persembe')))
+                                    d_cumartesi = st.text_area("Cumartesi", value=metin_tiklerini_temizle(row.get('cumartesi')))
                                     d_not = st.text_area("Koçluk Notu", value=row.get('haftalik_not', ''))
 
                                 if st.form_submit_button("Değişiklikleri Kaydet", use_container_width=True):
