@@ -2694,7 +2694,7 @@ if not df.empty:
         % Sol Taraf İçerikleri (Logo ve Başlık)
         {logo_node}
         \\node[anchor=west, align=left] at ([xshift=4.5cm, yshift=-1.4cm]current page.north west) {{
-            \\textcolor{{white}}{{\\Huge\\bfseries BRANŞ DENEMESİ}} \\\\[0.15cm]
+            \\textcolor{{white}}{{\\Huge\\bfseries MatKoç AI DENEMESİ}} \\\\[0.15cm]
             \\textcolor{{goldentone}}{{\\Large\\bfseries {ders_aralikli}}}
         }};
 
