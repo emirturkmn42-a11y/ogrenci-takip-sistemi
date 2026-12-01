@@ -2804,22 +2804,44 @@ if not df.empty:
         def pdf_unicode_font_yukle(pdf):
             font_adaylari = [
                 "/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             ]
             bold_adaylari = [
                 "/usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
             ]
+
+            for kok_dizin in ["/usr/share/fonts", "/usr/local/share/fonts"]:
+                if os.path.isdir(kok_dizin):
+                    for root, _, files in os.walk(kok_dizin):
+                        for fn in files:
+                            if fn.lower().endswith(".ttf"):
+                                tam_yol = os.path.join(root, fn)
+                                if "bold" in fn.lower() and tam_yol not in bold_adaylari:
+                                    bold_adaylari.append(tam_yol)
+                                elif tam_yol not in font_adaylari:
+                                    font_adaylari.append(tam_yol)
+
             regular_path = next((p for p in font_adaylari if os.path.exists(p)), None)
             bold_path = next((p for p in bold_adaylari if os.path.exists(p)), regular_path)
 
             if regular_path:
-                pdf.add_font("EmirSerif", "", regular_path, uni=True)
-                pdf.add_font("EmirSerif", "B", bold_path, uni=True)
-                return "EmirSerif"
-            return "Helvetica"
+                try:
+                    pdf.add_font("EmirSerif", "", regular_path)
+                    if bold_path:
+                        pdf.add_font("EmirSerif", "B", bold_path)
+                    return "EmirSerif", True
+                except Exception:
+                    pass
+            return "Helvetica", False
 
         def pdf_metin_uyarla(metin, unicode_aktif):
             s = matematik_metin_temizle(metin)
@@ -2829,13 +2851,14 @@ if not df.empty:
                 "ğ": "g", "Ğ": "G", "ü": "u", "Ü": "U",
                 "ş": "s", "Ş": "S", "ı": "i", "İ": "I",
                 "ö": "o", "Ö": "O", "ç": "c", "Ç": "C",
-                "√": "kok", "·": ".", "±": "+/-", "≤": "<=", "≥": ">=", "≠": "!="
+                "√": "kok", "·": ".", "±": "+/-", "≤": "<=", "≥": ">=", "≠": "!=",
+                "∈": "in", "ℝ": "R", "ℤ": "Z", "∅": "{}", "∫": "int", "Δ": "Delta", "²": "^2"
             }
             for k, v in donusum.items():
                 s = s.replace(k, v)
             return s.encode("latin-1", errors="replace").decode("latin-1")
 
-        def sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=True):
+        def sablon_sayfa_susle(pdf, font_adi, unicode_aktif, ders_aralikli, kurum_logo_yolu, orta_cizgi=True):
             # Üst Başlık Alanı (darkbg: 20,28,40 | matharea: 35,45,60 | goldentone: 218,165,32)
             pdf.set_fill_color(20, 28, 40)
             pdf.rect(0, 0, 210, 35, style="F")
@@ -2858,25 +2881,25 @@ if not df.empty:
                 pdf.set_xy(12, 13)
                 pdf.set_text_color(20, 28, 40)
                 pdf.set_font(font_adi, "B", 12)
-                pdf.cell(22, 8, "EH", align="C")
+                pdf.cell(22, 8, pdf_metin_uyarla("EH", unicode_aktif), align="C")
 
             pdf.set_xy(42, 8)
             pdf.set_text_color(255, 255, 255)
             pdf.set_font(font_adi, "B", 17)
-            pdf.cell(105, 8, "BRANŞ DENEMESİ")
+            pdf.cell(105, 8, pdf_metin_uyarla("BRANŞ DENEMESİ", unicode_aktif))
 
             pdf.set_xy(42, 18.5)
             pdf.set_text_color(218, 165, 32)
             pdf.set_font(font_adi, "B", 11)
-            pdf.cell(105, 6, ders_aralikli)
+            pdf.cell(105, 6, pdf_metin_uyarla(ders_aralikli, unicode_aktif))
 
             # Sağ taraf matematik sembolleri
             pdf.set_text_color(180, 190, 205)
             pdf.set_font(font_adi, "", 8.5)
-            pdf.set_xy(145, 7)
-            pdf.cell(58, 5, "∫ f(x)dx   x = (-b ± √Δ)/2a", align="R")
-            pdf.set_xy(145, 16)
-            pdf.cell(58, 5, "a² + b² = c²   |x - a| ≤ r", align="R")
+            pdf.set_xy(140, 7)
+            pdf.cell(63, 5, pdf_metin_uyarla("∫ f(x)dx   x = (-b ± √Δ)/2a", unicode_aktif), align="R")
+            pdf.set_xy(140, 16)
+            pdf.cell(63, 5, pdf_metin_uyarla("a² + b² = c²   |x - a| ≤ r", unicode_aktif), align="R")
 
             # Orta Altın Ayraç (iki sütun sayfalarında)
             if orta_cizgi:
@@ -2894,10 +2917,10 @@ if not df.empty:
             pdf.set_xy(15, 286)
             pdf.set_text_color(255, 255, 255)
             pdf.set_font(font_adi, "B", 8.5)
-            pdf.cell(75, 6, "Tel: 0534 973 9537", align="L")
+            pdf.cell(75, 6, pdf_metin_uyarla("Tel: 0534 973 9537", unicode_aktif), align="L")
 
             pdf.set_xy(120, 286)
-            pdf.cell(75, 6, "IG: @emirhoca_matematik", align="R")
+            pdf.cell(75, 6, pdf_metin_uyarla("IG: @emirhoca_matematik", unicode_aktif), align="R")
 
             # Orta Alt: Sayfa Numarası Madalyonu
             pdf.set_fill_color(255, 255, 255)
@@ -2907,7 +2930,7 @@ if not df.empty:
             pdf.set_xy(98.5, 279)
             pdf.set_text_color(20, 28, 40)
             pdf.set_font(font_adi, "B", 9.5)
-            pdf.cell(13, 6, str(pdf.page_no()), align="C")
+            pdf.cell(13, 6, pdf_metin_uyarla(str(pdf.page_no()), unicode_aktif), align="C")
 
         def pdf_ussu_ve_metin_yaz(pdf, metin, font_adi, boyut, x_sol, genislik, satir_yukseklik, unicode_aktif):
             s = pdf_metin_uyarla(metin, unicode_aktif)
@@ -2973,13 +2996,12 @@ if not df.empty:
             pdf.set_margins(15, 40, 15)
             pdf.set_auto_page_break(auto=False)
 
-            font_adi = pdf_unicode_font_yukle(pdf)
-            unicode_aktif = (font_adi == "EmirSerif")
+            font_adi, unicode_aktif = pdf_unicode_font_yukle(pdf)
             ders_adi = deneme_kaydi.get("ders", "MATEMATİK")
             ders_aralikli = harf_aralikli_ders(ders_adi)
 
             pdf.add_page()
-            sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=True)
+            sablon_sayfa_susle(pdf, font_adi, unicode_aktif, ders_aralikli, kurum_logo_yolu, orta_cizgi=True)
 
             sutun_x = [15.0, 112.5]
             sutun_w = 82.5
@@ -2999,7 +3021,7 @@ if not df.empty:
                         pdf.set_xy(sutun_x[1], 41.0)
                     else:
                         pdf.add_page()
-                        sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=True)
+                        sablon_sayfa_susle(pdf, font_adi, unicode_aktif, ders_aralikli, kurum_logo_yolu, orta_cizgi=True)
                         aktif_sutun = 0
                         pdf.set_xy(sutun_x[0], 41.0)
 
@@ -3024,7 +3046,7 @@ if not df.empty:
 
             # Optik Okuyucu Kodlama Sayfası
             pdf.add_page()
-            sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
+            sablon_sayfa_susle(pdf, font_adi, unicode_aktif, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
 
             pdf.set_xy(15, 42)
             pdf.set_text_color(20, 28, 40)
@@ -3049,7 +3071,7 @@ if not df.empty:
             pdf.set_fill_color(226, 232, 240)
             pdf.cell(26, 8, pdf_metin_uyarla("Soru", unicode_aktif), border=1, align="C", fill=True)
             for sik in ["A", "B", "C", "D", "E"]:
-                pdf.cell(21, 8, sik, border=1, align="C", fill=True)
+                pdf.cell(21, 8, pdf_metin_uyarla(sik, unicode_aktif), border=1, align="C", fill=True)
             pdf.cell(49, 8, pdf_metin_uyarla("Durum", unicode_aktif), border=1, align="C", fill=True)
             pdf.ln(8)
 
@@ -3057,7 +3079,7 @@ if not df.empty:
                 s_no = s.get("soru_no", idx)
                 if pdf.get_y() > 264:
                     pdf.add_page()
-                    sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
+                    sablon_sayfa_susle(pdf, font_adi, unicode_aktif, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
                     pdf.set_y(42)
 
                 pdf.set_x(15)
@@ -3072,7 +3094,7 @@ if not df.empty:
                     pdf.ellipse(x_kutu + 3.8, y_kutu + 1.9, 4.4, 4.4)
                     pdf.set_xy(x_kutu + 9.2, y_kutu + 1.4)
                     pdf.set_font(font_adi, "", 8.5)
-                    pdf.cell(9, 5.4, sik)
+                    pdf.cell(9, 5.4, pdf_metin_uyarla(sik, unicode_aktif))
                     pdf.set_xy(x_kutu + 21, y_kutu)
 
                 pdf.set_font(font_adi, "", 8.3)
@@ -3081,7 +3103,7 @@ if not df.empty:
 
             if cevap_anahtari_ekle:
                 pdf.add_page()
-                sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
+                sablon_sayfa_susle(pdf, font_adi, unicode_aktif, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
                 pdf.set_xy(15, 42)
                 pdf.set_font(font_adi, "B", 12)
                 pdf.set_text_color(20, 28, 40)
@@ -3091,7 +3113,7 @@ if not df.empty:
                 for s in sorular:
                     if pdf.get_y() > 260:
                         pdf.add_page()
-                        sablon_sayfa_susle(pdf, font_adi, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
+                        sablon_sayfa_susle(pdf, font_adi, unicode_aktif, ders_aralikli, kurum_logo_yolu, orta_cizgi=False)
                         pdf.set_y(42)
                     s_no = s.get("soru_no", "")
                     d_cevap = s.get("dogru_cevap", "")
@@ -3315,9 +3337,9 @@ if not df.empty:
             {chr(10).join(konu_ozetleri)}
 
             Görevin:
-            1. Görsellerdeki soruları ve verilen konuları inceleyerek öğrencinin tam olarak hangi alt kazanımlarda/konularda eksik olduğunu tespit et.
-            2. Kısa, net ve koçluk diline uygun bir eksik analizi çıkar.
-            3. Yanıtını SADECE geçerli bir JSON objesi olarak döndür (Markdown kod bloğu veya ekstra açıklama ekleme):
+1. Görsellerdeki soruları ve verilen konuları inceleyerek öğrencinin tam olarak hangi alt kazanımlarda/konularda eksik olduğunu tespit et.
+2. Kısa, net ve koçluk diline uygun bir eksik analizi çıkar.
+3. Yanıtını SADECE geçerli bir JSON objesi olarak döndür (Markdown kod bloğu veya ekstra açıklama ekleme):
             {{
                 "tespit_edilen_konular": "Virgülle ayrılmış eksik konu/alt başlık listesi",
                 "hata_ozeti": "Öğrencinin nerede takıldığını anlatan 2-3 cümlelik net koçluk özeti"
@@ -3345,11 +3367,11 @@ if not df.empty:
             İstenen soru sayısı: {soru_sayisi}
 
             Kurallar:
-            - Tam olarak {soru_sayisi} adet özgün, ÖSYM formatında 5 şıklı (A, B, C, D, E) çoktan seçmeli soru yaz.
-            - Sorular doğrudan tespit edilen eksik konulara ve öğrencinin hata yaptığı noktalara odaklansın.
-            - Matematiksel ifadeleri geçerli LaTeX sözdizimiyle ($...$ içinde, örneğin $\\frac{{3}}{{4}}$, $\\sqrt{{12}}$, $x \\le 5$, $2^{{-3}}$) yaz; asla düz <= veya >= kullanma.
-            - Her soru için tek bir doğru cevap şıkkı ("A", "B", "C", "D" veya "E") ve kısa çözüm açıklaması yaz.
-            - Yanıtını SADECE aşağıdaki şemaya uygun geçerli bir JSON objesi olarak ver:
+- Tam olarak {soru_sayisi} adet özgün, ÖSYM formatında 5 şıklı (A, B, C, D, E) çoktan seçmeli soru yaz.
+- Sorular doğrudan tespit edilen eksik konulara ve öğrencinin hata yaptığı noktalara odaklansın.
+- Matematiksel ifadeleri geçerli LaTeX sözdizimiyle ($...$ içinde, örneğin $\\frac{{3}}{{4}}$, $\\sqrt{{12}}$, $x \\le 5$, $2^{{-3}}$) yaz; asla düz <= veya >= kullanma.
+- Her soru için tek bir doğru cevap şıkkı ("A", "B", "C", "D" veya "E") ve kısa çözüm açıklaması yaz.
+- Yanıtını SADECE aşağıdaki şemaya uygun geçerli bir JSON objesi olarak ver:
             {{
                 "baslik": "{ders_adi} - Eksik Kapatma Branş Denemesi",
                 "sorular": [
